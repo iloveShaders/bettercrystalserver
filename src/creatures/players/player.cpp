@@ -13523,7 +13523,10 @@ void Player::addWeaponProficiencyExperience(const std::shared_ptr<MonsterType> &
 	if (bossSoulpit) {
 		addProficiencyExperience = 1500;
 	} else {
-		if (mType->isBoss()) {
+		// Must be the narrow test: the switch below only handles the three bosstiary
+		// rarities, so a reward-chest boss with no rarity would fall into `default:`,
+		// log an error on every kill and award 0 proficiency instead of its star value.
+		if (mType->isBosstiaryBoss()) {
 			const BosstiaryRarity_t bosstiaryRace = mType->info.bosstiaryRace;
 			switch (bosstiaryRace) {
 				case BosstiaryRarity_t::RARITY_BANE:

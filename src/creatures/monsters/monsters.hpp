@@ -194,6 +194,11 @@ public:
 
 	bool isBoss() const;
 
+	// Narrow test: a bosstiary boss, i.e. one that carries a rarity/class. Spawn-placement
+	// rules and the bosstiary-rarity switch in weapon proficiency need this rather than the
+	// broad isBoss(), which also counts reward-chest bosses that spawn like normal creatures.
+	bool isBosstiaryBoss() const;
+
 	void loadLoot(const std::shared_ptr<MonsterType> &monsterType, LootBlock lootblock) const;
 
 	bool canSpawn(const Position &pos) const;

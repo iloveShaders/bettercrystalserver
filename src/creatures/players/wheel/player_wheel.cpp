@@ -1679,6 +1679,14 @@ void PlayerWheel::improveGemGrade(WheelFragmentType_t fragmentType, uint8_t pos)
 	uint8_t quantity = 0;
 	uint8_t grade = 0;
 
+	// pos comes straight from the client and indexes fixed-size arrays (49 / 99), so an
+	// out-of-range value would read and write past the end of them.
+	const size_t gradesSize = fragmentType == WheelFragmentType_t::Lesser ? m_basicGrades.size() : m_supremeGrades.size();
+	if (pos >= gradesSize) {
+		g_logger().warn("[{}] Player {} sent invalid gem modifier position {} (fragment type {})", __FUNCTION__, m_player.getName(), pos, static_cast<uint8_t>(fragmentType));
+		return;
+	}
+
 	if (fragmentType == WheelFragmentType_t::Lesser) {
 		grade = m_basicGrades[pos];
 	} else {
@@ -4240,7 +4248,11 @@ void PlayerWheel::setGiftOfCooldown(int32_t value, bool isOnThink) {
 void PlayerWheel::decreaseGiftOfCooldown(int32_t value) {
 	const int32_t cooldown = getGiftOfCooldown() - value;
 	if (cooldown <= 0) {
+		// Without clearing the stored value and telling the client, Gift of Life stayed
+		// stuck on a stale cooldown for the next hour even though it had reset.
+		setGiftOfCooldown(0, true);
 		setOnThinkTimer(WheelOnThink_t::GIFT_OF_LIFE, OTSYS_TIME() + 3600000);
+		sendGiftOfLifeCooldown();
 		return;
 	}
 	setOnThinkTimer(WheelOnThink_t::GIFT_OF_LIFE, OTSYS_TIME() + (value * 1000));

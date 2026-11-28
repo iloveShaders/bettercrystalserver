@@ -331,7 +331,7 @@ void SpawnMonster::startup(bool delayed) {
 		for (auto it = spawnMonsterMap.begin(); it != spawnMonsterMap.end(); ++it) {
 			auto &[spawnMonsterId, sb] = *it;
 			for (auto &[monsterType, weight] : sb.monsterTypes) {
-				if (monsterType->isBoss()) {
+				if (monsterType->isBosstiaryBoss()) {
 					continue;
 				}
 				for (auto otherIt = std::next(it); otherIt != spawnMonsterMap.end(); ++otherIt) {
@@ -502,7 +502,10 @@ bool SpawnMonster::addMonster(const std::string &name, const Position &pos, Dire
 			g_logger().error("[SpawnMonster] Monster {} already exists in spawn block at {}", name, pos.toString());
 			return false;
 		}
-		if (monsterType->isBoss() && !sb->monsterTypes.empty()) {
+		// Narrow test on purpose: the "one boss per spawn block" rule exists because
+		// chooseSpawnMonster always returns the boss. Reward-chest bosses without a
+		// bosstiary entry are ordinary world spawns and may share a block.
+		if (monsterType->isBosstiaryBoss() && !sb->monsterTypes.empty()) {
 			g_logger().error("[SpawnMonster] Boss monster {} has been added to spawn block with other monsters. This is not allowed.", name);
 			return false;
 		}
@@ -591,7 +594,7 @@ std::shared_ptr<MonsterType> spawnBlock_t::getMonsterType() const {
 		if (!mType) {
 			continue;
 		}
-		if (mType->isBoss()) {
+		if (mType->isBosstiaryBoss()) {
 			if (monsterTypes.size() > 1) {
 				g_logger().warn("[SpawnMonster] Boss monster {} has been added to spawn block with other monsters. This is not allowed.", mType->name);
 			}
@@ -617,6 +620,6 @@ std::shared_ptr<MonsterType> spawnBlock_t::getMonsterType() const {
 bool spawnBlock_t::hasBoss() const {
 	return std::ranges::any_of(monsterTypes, [](const auto &pair) {
 		const auto &[monsterType, weight] = pair;
-		return monsterType->isBoss();
+		return monsterType->isBosstiaryBoss();
 	});
 }
