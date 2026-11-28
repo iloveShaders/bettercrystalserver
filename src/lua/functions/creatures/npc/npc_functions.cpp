@@ -645,6 +645,41 @@ int NpcFunctions::luaNpcSellItem(lua_State* L) {
 		}
 	}
 
+	// Validate the price BEFORE any item is created: createItem() below hands the goods over first and
+	// the payment paths further down only log a failure - they never take the items back - so a player
+	// who cannot pay keeps them for free.
+	//
+	// Scoped per currency, unlike zimbadev/crystalserver PR #1093: money (plus bank balance) for
+	// gold-coin NPCs, the NPC's own currency otherwise. The upstream version always checks money, which
+	// would reject legitimate buys at any NPC whose prices are denominated in a custom currency, since
+	// the payment path below spends that currency and not gold.
+	//
+	// amount arrives from Lua as a double and createItem() narrows it to uint32_t, so an out-of-range
+	// request is rejected here instead of wrapping. The test is inverted so NaN is rejected too.
+	if (!(amount >= 0.0 && amount <= 4294967295.0)) {
+		Lua::pushBoolean(L, false);
+		player->sendCancelMessage("You cannot buy that amount.");
+		return 1;
+	}
+
+	const auto requestedAmount = static_cast<uint32_t>(amount);
+	const uint64_t totalCost = static_cast<uint64_t>(requestedAmount) * pricePerUnit;
+	if (totalCost > 0) {
+		if (npc->getCurrency() == ITEM_GOLD_COIN) {
+			if (!g_game().validRemoveMoney(player, totalCost, 0, true)) {
+				Lua::pushBoolean(L, false);
+				player->sendCancelMessage("You do not have enough money.");
+				g_logger().error("[NpcFunctions::luaNpcSellItem (validRemoveMoney)] - Player {} tried to buy {}x item {} for {} at npc {} without the money for it", player->getName(), requestedAmount, itemId, totalCost, npc->getName());
+				return 1;
+			}
+		} else if (totalCost > 0xFFFFFFFFULL || !player->hasItemCountById(npc->getCurrency(), static_cast<uint32_t>(totalCost), false)) {
+			Lua::pushBoolean(L, false);
+			player->sendCancelMessage("You do not have enough currency.");
+			g_logger().error("[NpcFunctions::luaNpcSellItem (currency)] - Player {} tried to buy {}x item {} for {} at npc {} without the currency for it", player->getName(), requestedAmount, itemId, totalCost, npc->getName());
+			return 1;
+		}
+	}
+
 	const auto &[_, itemsPurchased, backpacksPurchased] = g_game().createItem(player, itemId, amount, subType, actionId, ignoreCap, inBackpacks ? ITEM_SHOPPING_BAG : 0);
 
 	std::stringstream ss;
