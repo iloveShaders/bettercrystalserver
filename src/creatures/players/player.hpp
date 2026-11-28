@@ -2149,6 +2149,13 @@ private:
 	// login.lua AFTER load completes on a fully-loaded Player.
 	bool bestiaryDataLoaded = false;
 
+	// Set only when loadPlayer() ran past the `disableIrrelevantInfo` early return, i.e. a full
+	// login load rather than an offline preload. loadPlayerById/ByName default that flag to
+	// true, so an offline Player (market, house, GM lookup) never loads forge history or exiva
+	// restrictions. Saving those from such an instance would DELETE the forge_history rows and
+	// overwrite the exiva KV with defaults, so both saves check this first.
+	bool fullDataLoaded = false;
+
 	// outfits and mounts
 	bool mountsModified = false;
 	bool outfitsModified = false;

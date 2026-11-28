@@ -200,6 +200,10 @@ bool IOLoginData::loadPlayer(const std::shared_ptr<Player> &player, const DBResu
 		// Load exiva restrictions
 		IOLoginDataLoad::loadPlayerExivaRestrictions(player);
 
+		// Everything the `disableIrrelevantInfo` early return skips is now in memory. Set last so
+		// a load that threw part way through leaves this false and its saves stay skipped.
+		player->fullDataLoaded = true;
+
 		return true;
 	} catch (const std::system_error &error) {
 		g_logger().warn("[{}] Error while load player: {}", __FUNCTION__, error.what());

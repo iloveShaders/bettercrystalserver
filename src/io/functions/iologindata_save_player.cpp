@@ -1010,6 +1010,13 @@ bool IOLoginDataSave::savePlayerForgeHistory(const std::shared_ptr<Player> &play
 		return false;
 	}
 
+	// Guard: an offline preload skips loadPlayerForgeHistory, so forgeHistoryVector is empty.
+	// The DELETE below would then wipe every forge_history row the player owns and re-INSERT
+	// nothing. Skipping is safe: the rows are still in the DB and a real login save rewrites them.
+	if (!player->fullDataLoaded) {
+		return true;
+	}
+
 	std::ostringstream query;
 	query << "DELETE FROM `forge_history` WHERE `player_id` = " << player->getGUID();
 	if (!Database::getInstance().executeQuery(query.str())) {
@@ -1271,6 +1278,13 @@ bool IOLoginDataSave::savePlayerMounts(const std::shared_ptr<Player> &player) {
 
 void IOLoginDataSave::savePlayerExivaRestrictions(const std::shared_ptr<Player> &player) {
 	if (!player) {
+		return;
+	}
+
+	// Guard: an offline preload skips loadPlayerExivaRestrictions, leaving the struct at its
+	// defaults. Writing it back would reset the player's exiva settings and clear both the
+	// player and guild whitelists.
+	if (!player->fullDataLoaded) {
 		return;
 	}
 
