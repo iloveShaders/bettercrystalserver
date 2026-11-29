@@ -27,6 +27,25 @@
 #include "server/server.hpp"
 #include "utils/tools.hpp"
 
+namespace {
+	// A write or a socket teardown that lost its socket is the normal end of a
+	// connection, not a fault: either the peer dropped, or our own teardown
+	// (Connection::closeSocket / ConnectionManager::closeAll) shut the socket down while
+	// a write was still in flight. The read path in this file already filters its
+	// equivalents and logs them at debug; the write path logged every one at error level,
+	// which is why a clean 03:00 shutdown printed "Write error: ... had already been shut
+	// down ..." once per connection that still had a queued packet.
+	bool isExpectedDisconnectError(const std::error_code &error) {
+		return error == asio::error::operation_aborted
+			|| error == asio::error::shut_down
+			|| error == asio::error::broken_pipe
+			|| error == asio::error::connection_reset
+			|| error == asio::error::connection_aborted
+			|| error == asio::error::not_connected
+			|| error == asio::error::eof;
+	}
+} // namespace
+
 ConnectionManager &ConnectionManager::getInstance() {
 	return inject<ConnectionManager>();
 }
@@ -47,7 +66,9 @@ void ConnectionManager::closeAll() {
 			try {
 				std::error_code error;
 				connection->socket.shutdown(asio::ip::tcp::socket::shutdown_both, error);
-				if (error) {
+				// A socket Connection::closeSocket() already shut down reports not_connected /
+				// shut_down here, which is expected during shutdown and is not a failure.
+				if (error && !isExpectedDisconnectError(error)) {
 					g_logger().error("[ConnectionManager::closeAll] - Failed to close connection, system error code {}", error.message());
 				}
 			} catch (const std::system_error &systemError) {
@@ -411,7 +432,12 @@ void Connection::onWriteOperation(const std::error_code &error) {
 	writeTimer.cancel();
 
 	if (error) {
-		g_logger().error("[Connection::onWriteOperation] - Write error: {}", error.message());
+		if (isExpectedDisconnectError(error)) {
+			g_logger().debug("[Connection::onWriteOperation] - Write ended: {}", error.message());
+		} else {
+			g_logger().error("[Connection::onWriteOperation] - Write error: {}", error.message());
+		}
+
 		messageQueue.clear();
 		close(FORCE_CLOSE);
 		return;
