@@ -31,6 +31,7 @@ void KVFunctions::init(lua_State* L) {
 	Lua::registerMethod(L, "kv", "getTimestamp", KVFunctions::luaKVGetTimestamp);
 	Lua::registerMethod(L, "kv", "keys", KVFunctions::luaKVKeys);
 	Lua::registerMethod(L, "kv", "remove", KVFunctions::luaKVRemove);
+	Lua::registerMethod(L, "kv", "persist", KVFunctions::luaKVPersist);
 
 	Lua::registerSharedClass(L, "KV", "");
 	Lua::registerMethod(L, "KV", "scoped", KVFunctions::luaKVScoped);
@@ -39,6 +40,7 @@ void KVFunctions::init(lua_State* L) {
 	Lua::registerMethod(L, "KV", "getTimestamp", KVFunctions::luaKVGetTimestamp);
 	Lua::registerMethod(L, "KV", "keys", KVFunctions::luaKVKeys);
 	Lua::registerMethod(L, "KV", "remove", KVFunctions::luaKVRemove);
+	Lua::registerMethod(L, "KV", "persist", KVFunctions::luaKVPersist);
 }
 
 int KVFunctions::luaKVScoped(lua_State* L) {
@@ -141,6 +143,20 @@ int KVFunctions::luaKVRemove(lua_State* L) {
 		g_kv().remove(key);
 	}
 	lua_pushnil(L);
+	return 1;
+}
+
+int KVFunctions::luaKVPersist(lua_State* L) {
+	// KV.persist(key) | scopedKV:persist(key)
+	const auto key = Lua::getString(L, -1);
+	bool success;
+	if (Lua::isUserdata(L, 1)) {
+		const auto &scopedKV = Lua::getUserdataShared<KV>(L, 1);
+		success = scopedKV->persist(key);
+	} else {
+		success = g_kv().persist(key);
+	}
+	Lua::pushBoolean(L, success);
 	return 1;
 }
 

@@ -105,6 +105,24 @@ std::unordered_set<std::string> KVStore::keys(const std::string &prefix /*= ""*/
 	return keys;
 }
 
+bool KVStore::persist(const std::string &key) {
+	ValueWrapper value;
+	{
+		std::scoped_lock lock(mutex_);
+		const auto it = store_.find(key);
+		if (it == store_.end()) {
+			// Not resident, so there is nothing in memory the database is missing.
+			return true;
+		}
+		value = it->second.first;
+	}
+	// save() runs OUTSIDE the lock, the same way saveAll() does it via getStore(): a database
+	// round-trip must never be made while holding mutex_. Deletions are covered as well --
+	// KVSQL::prepareSave() turns an isDeleted() wrapper into a DELETE, and an isAbsent() one
+	// into a no-op.
+	return save(key, value);
+}
+
 void KV::remove(const std::string &key) {
 	set(key, ValueWrapper::deleted());
 }

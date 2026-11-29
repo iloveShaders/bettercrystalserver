@@ -50,6 +50,13 @@ public:
 
 	void remove(const std::string &key);
 
+	// Writes the current value of one key (or its deletion) to the database right now.
+	// Without this the only write paths were saveAll() and flush(), i.e. a server save or a
+	// clean shutdown -- so anything set in between was lost on an unclean exit.
+	virtual bool persist(const std::string & /*key*/) {
+		return true;
+	}
+
 	virtual void flush() {
 		saveAll();
 	}
@@ -102,6 +109,7 @@ public:
 
 	std::shared_ptr<KV> scoped(const std::string &scope) final;
 	std::unordered_set<std::string> keys(const std::string &prefix = "") override;
+	bool persist(const std::string &key) override;
 
 protected:
 	phmap::parallel_flat_hash_map<std::string, std::pair<ValueWrapper, std::list<std::string>::iterator>> getStore() {
@@ -158,6 +166,10 @@ public:
 
 	bool saveAll() override {
 		return rootKV_.saveAll();
+	}
+
+	bool persist(const std::string &key) override {
+		return rootKV_.persist(buildKey(key));
 	}
 
 	std::shared_ptr<KV> scoped(const std::string &scope) override {
