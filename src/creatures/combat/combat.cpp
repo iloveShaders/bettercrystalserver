@@ -1950,7 +1950,12 @@ void Combat::setRuneSpellName(const std::string &value) {
 	runeSpellName = value;
 }
 
-std::vector<std::pair<Position, std::vector<uint32_t>>> Combat::pickChainTargets(const std::shared_ptr<Creature> &caster, const CombatParams &params, uint8_t chainDistance, uint8_t maxTargets, bool backtracking, bool aggressive, const std::shared_ptr<Creature> &initialTarget /* = nullptr */) {
+// The parameter order MUST match the declaration in combat.hpp (aggressive, then
+// backtracking). Both are bool, so swapping the names still compiles, and the body then
+// reads each as the other: isValidChainTarget() received `backtracking` as its aggressive
+// flag, and canDoCombat() returns NOERROR immediately when aggressive is false, which
+// skipped every protection-zone / no-PvP / isProtected check on chain hops.
+std::vector<std::pair<Position, std::vector<uint32_t>>> Combat::pickChainTargets(const std::shared_ptr<Creature> &caster, const CombatParams &params, uint8_t chainDistance, uint8_t maxTargets, bool aggressive, bool backtracking, const std::shared_ptr<Creature> &initialTarget /* = nullptr */) {
 	Benchmark bm_pickChain;
 	metrics::method_latency measure(__METRICS_METHOD_NAME__);
 	if (!caster) {

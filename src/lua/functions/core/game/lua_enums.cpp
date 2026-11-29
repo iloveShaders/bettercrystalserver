@@ -961,6 +961,11 @@ void LuaEnums::initItemTypeEnums(lua_State* L) {
 	registerEnum(L, ITEM_TYPE_DISTANCE);
 	registerEnum(L, ITEM_TYPE_SWORD);
 	registerEnum(L, ITEM_TYPE_WAND);
+	// Both were missing: any Lua naming them got nil, which in a table constructor is
+	// dropped silently -- isEquipment() in data/libs/functions/monster.lua has been
+	// listing ITEM_TYPE_QUIVER without it ever matching.
+	registerEnum(L, ITEM_TYPE_QUIVER);
+	registerEnum(L, ITEM_TYPE_FIST);
 	registerEnum(L, ITEM_TYPE_CREATUREPRODUCT);
 	registerEnum(L, ITEM_TYPE_RETRIEVE);
 	registerEnum(L, ITEM_TYPE_GOLD);

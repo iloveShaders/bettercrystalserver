@@ -546,7 +546,13 @@ bool Spell::playerInstantSpellCheck(const std::shared_ptr<Player> &player, const
 		return false;
 	}
 
-	const auto &tile = g_game().map.getOrCreateTile(toPos);
+	// toPos can come straight from the client, so never getOrCreateTile() it: that would
+	// mint a map tile at any coordinate a crafted packet names. A tile that does not exist
+	// holds nothing that could block the spell, so there is nothing left to check.
+	const auto &tile = g_game().map.getTile(toPos);
+	if (!tile) {
+		return true;
+	}
 
 	if (blockingCreature && tile->getBottomVisibleCreature(player) != nullptr) {
 		player->sendCancelMessage(RETURNVALUE_NOTENOUGHROOM);
@@ -1258,6 +1264,25 @@ bool InstantSpell::playerCastInstant(const std::shared_ptr<Player> &player, std:
 		// Vocation Adjustment 15.25: crossHairTarget spells cast at the clicked tile (cursor/crosshair).
 		// The client sends the aimed tile in the say packet tail; parseSay forwards it here as `to`.
 		else if (needPosition && to.x != 0) {
+			// The aimed tile comes from the client, and playerInstantSpellCheck() below only
+			// tests the floor and whether the tile blocks — it has no range or line-of-sight
+			// check. Without this a modified client casts a crosshair spell at any position on
+			// the floor, through walls. Mirrors canThrowSpell(); a different floor is rejected below.
+			const Position &playerPos = player->getPosition();
+			if (to.z == playerPos.z) {
+				const int32_t rangeX = range == -1 ? MAP_MAX_CLIENT_VIEW_PORT_X : range;
+				const int32_t rangeY = range == -1 ? MAP_MAX_CLIENT_VIEW_PORT_Y : range;
+				if (!g_game().canThrowObjectTo(playerPos, to, SightLine_NoCheck, rangeX, rangeY)) {
+					player->sendCancelMessage(RETURNVALUE_TOOFARAWAY);
+					g_game().addMagicEffect(playerPos, CONST_ME_POFF);
+					return false;
+				}
+				if (checkLineOfSight && !g_game().canThrowObjectTo(playerPos, to, SightLine_CheckSightLineAndFloor, rangeX, rangeY)) {
+					player->sendCancelMessage(RETURNVALUE_CANNOTTHROW);
+					g_game().addMagicEffect(playerPos, CONST_ME_POFF);
+					return false;
+				}
+			}
 			var.pos = to;
 		} else {
 			var.pos = player->getPosition();

@@ -254,6 +254,26 @@ namespace InternalGame {
 
 		return static_cast<T>(value);
 	}
+
+	// The guild tables are updated in the DB, but an online Player caches its own GuildRank.
+	// Without re-reading it the player keeps the old rank until relog, which matters because
+	// the rank level is what every guild permission check reads: a demoted member kept their
+	// old powers and a promoted one gained nothing.
+	void syncOnlineGuildRank(const std::shared_ptr<Player> &player, uint32_t guildId) {
+		if (!player) {
+			return;
+		}
+
+		const auto &guild = player->getGuild();
+		if (!guild || guild->getId() != guildId) {
+			return;
+		}
+
+		const auto &rank = guild->getRankById(IOGuild::getPlayerRankId(guildId, player->getGUID()));
+		if (rank) {
+			player->setGuildRank(rank);
+		}
+	}
 } // Namespace InternalGame
 
 Game::Game() {
@@ -9743,36 +9763,64 @@ void Game::invitePlayerToGuild(uint32_t guildId, const std::string &playerName) 
 	IOGuild::invitePlayerToGuild(guildId, playerName);
 }
 
-void Game::removePlayerFromGuild(uint32_t guildId, const std::string &playerName) {
+bool Game::removePlayerFromGuild(uint32_t guildId, const std::string &playerName) {
 	if (guildId == 0 || playerName.empty()) {
-		return;
+		return false;
 	}
 
-	IOGuild::removePlayerFromGuild(guildId, playerName);
-}
-
-void Game::promotePlayer(uint32_t guildId, const std::string &playerName) {
-	if (guildId == 0 || playerName.empty()) {
-		return;
+	if (!IOGuild::removePlayerFromGuild(guildId, playerName)) {
+		return false;
 	}
 
-	IOGuild::promotePlayer(guildId, playerName);
+	// Clear the cached guild too, or a kicked player stays a member in memory until relog.
+	if (const auto &player = getPlayerByName(playerName); player && player->getGuild() && player->getGuild()->getId() == guildId) {
+		player->setGuild(nullptr);
+	}
+	return true;
 }
 
-void Game::demotePlayer(uint32_t guildId, const std::string &playerName) {
+bool Game::promotePlayer(uint32_t guildId, const std::string &playerName) {
 	if (guildId == 0 || playerName.empty()) {
-		return;
+		return false;
 	}
 
-	IOGuild::demotePlayer(guildId, playerName);
+	if (!IOGuild::promotePlayer(guildId, playerName)) {
+		return false;
+	}
+
+	InternalGame::syncOnlineGuildRank(getPlayerByName(playerName), guildId);
+	return true;
 }
 
-void Game::passLeadership(uint32_t guildId, const std::string &newLeaderName) {
+bool Game::demotePlayer(uint32_t guildId, const std::string &playerName) {
+	if (guildId == 0 || playerName.empty()) {
+		return false;
+	}
+
+	if (!IOGuild::demotePlayer(guildId, playerName)) {
+		return false;
+	}
+
+	InternalGame::syncOnlineGuildRank(getPlayerByName(playerName), guildId);
+	return true;
+}
+
+bool Game::passLeadership(uint32_t guildId, const std::string &newLeaderName) {
 	if (guildId == 0 || newLeaderName.empty()) {
-		return;
+		return false;
 	}
 
-	IOGuild::passLeadership(guildId, newLeaderName);
+	if (!IOGuild::passLeadership(guildId, newLeaderName)) {
+		return false;
+	}
+
+	// Both the old and the new leader change rank, so refresh every online member.
+	if (const auto &guild = getGuild(guildId)) {
+		for (const auto &member : guild->getMembersOnline()) {
+			InternalGame::syncOnlineGuildRank(member, guildId);
+		}
+	}
+	return true;
 }
 
 void Game::setPlayerGuildNick(uint32_t guildId, const std::string &playerName, const std::string &nick) {
