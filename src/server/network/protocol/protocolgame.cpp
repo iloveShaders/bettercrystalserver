@@ -829,6 +829,12 @@ void ProtocolGame::connect(const std::string &playerName, OperatingSystem_t oper
 	player->sendSereneProtocol();
 	player->sendStanceProtocol();
 	player->resyncSpellCooldowns();
+	// Reattaching to a headless body runs no onLogin, and sendSpecialContainersAvailable()
+	// is only ever reached through Player::setSpecialMenuAvailable(). Without this the
+	// fresh client is never told the state the Player object still holds, so the stash,
+	// market and depot-search entries stay missing from its menus until the player happens
+	// to step on or off a depot switch.
+	sendSpecialContainersAvailable();
 
 	sendAddCreature(player, player->getPosition(), 0, true);
 	player->lastIP = player->getIP();
@@ -10480,12 +10486,16 @@ void ProtocolGame::parseStashWithdraw(NetworkMessage &msg) {
 		return;
 	}
 
-	if (!player->canDoExAction()) {
+	// Read the action first: a reopen request moves nothing, so it must neither be
+	// refused by the UI-action timer nor arm it. Arming it would simply relocate the
+	// complaint -- with uiActionsDelay at 500ms the stow a player makes right after
+	// closing the market would be the one told to wait.
+	auto action = static_cast<Stash_Actions_t>(msg.getByte());
+	if (action != STASH_ACTION_REOPEN && !player->canDoExAction()) {
 		player->sendCancelMessage("You need to wait to do this again.");
 		return;
 	}
 
-	auto action = static_cast<Stash_Actions_t>(msg.getByte());
 	switch (action) {
 		case STASH_ACTION_STOW_ITEM: {
 			Position pos = msg.getPosition();
@@ -10515,6 +10525,14 @@ void ProtocolGame::parseStashWithdraw(NetworkMessage &msg) {
 			uint8_t stackpos = msg.getByte();
 			g_game().playerStashWithdraw(player->getID(), itemId, count, stackpos);
 			break;
+		}
+		case STASH_ACTION_REOPEN: {
+			// Resend the stash list, nothing else. isStashMenuAvailable() above still gates
+			// this, so it cannot open the stash where the stash is not offered, and
+			// Connection's maxPacketsPerSecond guard closes a client that spams it. Return
+			// rather than break so nextExAction below is left alone.
+			player->sendOpenStash();
+			return;
 		}
 		default:
 			g_logger().error("Unknown 'supply stash' action switch: {}", fmt::underlying(action));

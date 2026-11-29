@@ -141,7 +141,12 @@ enum Stash_Actions_t : uint8_t {
 	STASH_ACTION_STOW_ITEM = 0,
 	STASH_ACTION_STOW_CONTAINER = 1,
 	STASH_ACTION_STOW_STACK = 2,
-	STASH_ACTION_WITHDRAW = 3
+	STASH_ACTION_WITHDRAW = 3,
+	// The client asks for the stash again after the market or loot-container dialog it
+	// made way for closes. Reopen only: unlike 0-3 it moves nothing. Reported as sent by
+	// 15.33 and not by 15.30 -- handling it costs nothing either way, and without it the
+	// byte falls through to the default branch and is logged as an unknown action.
+	STASH_ACTION_REOPEN = 4
 };
 
 struct HighscoreCharacter {
