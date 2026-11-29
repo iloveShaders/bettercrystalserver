@@ -25,6 +25,7 @@
 #include "creatures/players/imbuements/imbuements.hpp"
 #include "game/game.hpp"
 #include "game/zones/zone.hpp"
+#include "io/io_wheel.hpp"
 #include "lib/di/container.hpp"
 #include "lua/creature/events.hpp"
 #include "lua/modules/modules.hpp"
@@ -200,6 +201,19 @@ bool GameReload::reloadScripts() {
 	g_scripts().loadScripts(coreFolder + "/scripts/lib", true, false);
 	g_scripts().loadScripts(datapackFolder + "/scripts", false, true);
 	g_scripts().loadScripts(coreFolder + "/scripts", false, true);
+
+	// Scripts::clearAllScripts() calls g_spells().clear(), so the reload above throws away every Spell
+	// object and builds new ones. All Wheel of Destiny spell augments live ON those objects:
+	// IOWheel::initializeGlobalData() is the only code that calls Spell::setWheelOfDestinyUpgraded(true)
+	// and fills the per-grade boost arrays, and it otherwise runs exactly once, at GAME_STATE_STARTUP
+	// (game.cpp). Without re-running it here, one "/reload scripts" silently killed every augment in the
+	// bonus table -- cooldown and mana reductions, damage/heal/crit boosts, leech -- for the rest of the
+	// server's uptime, because Spell::applyCooldownConditions() and getCombatDataSpell() gate all of them
+	// behind getWheelOfDestinyUpgraded(). The symptom was an augmented spell showing its raw base cooldown
+	// (e.g. the druid Forked spells stuck at 6s with the -2s Augment I ignored).
+	// Safe to repeat: setWheelOfDestinyBoost() assigns rather than accumulates, so nothing compounds, and
+	// the player-side grade in PlayerWheel::m_spellsSelected is untouched by a reload.
+	g_game().getIOWheel()->initializeGlobalData(true);
 
 	// It should come last, after everything else has been cleaned up.
 	reloadMonsters();
