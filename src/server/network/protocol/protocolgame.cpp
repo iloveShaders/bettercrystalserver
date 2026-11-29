@@ -2166,6 +2166,9 @@ void ProtocolGame::parseStartOfflineTraining(NetworkMessage &msg) {
 
 	skills_t skill;
 	switch (skillType) {
+		case 0: // 15.30 client sends fist fighting as skill id 0 (CIP skill order: fist 0, club 1, sword 2, axe 3, distance 4)
+			skill = SKILL_FIST;
+			break;
 		case 1:
 			skill = SKILL_CLUB;
 			break;
@@ -2186,7 +2189,7 @@ void ProtocolGame::parseStartOfflineTraining(NetworkMessage &msg) {
 			break;
 		default:
 			g_logger().error("[ProtocolGame::parseStartOfflineTraining] - Unknown skill type: {}", skillType);
-			break;
+			return;
 	}
 
 	g_game().playerStartOfflineTraining(player->getID(), skill);
