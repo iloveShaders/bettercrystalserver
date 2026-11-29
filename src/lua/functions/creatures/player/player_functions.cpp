@@ -513,7 +513,9 @@ void PlayerFunctions::init(lua_State* L) {
 	Lua::registerMethod(L, "Player", "getHarmony", PlayerFunctions::luaPlayerGetHarmony);
 	Lua::registerMethod(L, "Player", "setHarmony", PlayerFunctions::luaPlayerSetHarmony);
 	Lua::registerMethod(L, "Player", "addHarmony", PlayerFunctions::luaPlayerAddHarmony);
-	Lua::registerMethod(L, "Player", "removeHarmony", PlayerFunctions::luaPlayerAddHarmony);
+	// Was registered to luaPlayerAddHarmony, so removeHarmony ADDED harmony.
+	// luaPlayerRemoveHarmony existed but was never registered.
+	Lua::registerMethod(L, "Player", "removeHarmony", PlayerFunctions::luaPlayerRemoveHarmony);
 	Lua::registerMethod(L, "Player", "isSerene", PlayerFunctions::luaPlayerIsSerene);
 	Lua::registerMethod(L, "Player", "setSerene", PlayerFunctions::luaPlayerSetSerene);
 	Lua::registerMethod(L, "Player", "setSereneCooldown", PlayerFunctions::luaPlayerSetSereneCooldown);

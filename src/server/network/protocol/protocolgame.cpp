@@ -956,22 +956,6 @@ void ProtocolGame::onRecvFirstMessage(NetworkMessage &msg) {
 	// follow the session key (CLIENTOS_NEW_LINUX included).
 	std::string characterName = msg.getString();
 
-	const auto &onlinePlayer = g_game().getPlayerByName(characterName);
-	const auto &foundPlayer = !onlinePlayer ? g_game().getDeadPlayer(characterName) : onlinePlayer;
-	if (foundPlayer && foundPlayer->client) {
-		if (foundPlayer->isDead()) {
-			disconnectClient("You are already logged in.");
-			return;
-		}
-
-		auto message = fmt::format("You are already connected through another client. Please use only one client at a time!");
-		if (foundPlayer->getProtocolVersion() != getVersion() && foundPlayer->isOldProtocol() != oldProtocol) {
-			message = fmt::format("You are already logged in using protocol '{}'. Please log out from the other session to connect here.", foundPlayer->getProtocolVersion());
-		}
-
-		foundPlayer->client->disconnectClient(message, DisconnectClient_t::Notice);
-	}
-
 	auto timeStamp = msg.get<uint32_t>();
 	uint8_t randNumber = msg.getByte();
 	if (challengeTimestamp != timeStamp || challengeRandom != randNumber) {
@@ -1030,6 +1014,28 @@ void ProtocolGame::onRecvFirstMessage(NetworkMessage &msg) {
 
 		disconnectClient(ss.str(), DisconnectClient_t::Default);
 		return;
+	}
+
+	// Kick the previous session only now, after gameWorldAuthentication() has verified the
+	// credentials AND that this character belongs to the account. This block used to sit
+	// right after the character name was read, which is before the challenge, the version
+	// check, the game-state checks, the IP ban check and the credentials: a login attempt
+	// with any account and any password was enough to disconnect whoever owned the (public)
+	// name sent, repeatable at will against any online player, mid-PvP or mid-boss.
+	const auto &onlinePlayer = g_game().getPlayerByName(characterName);
+	const auto &foundPlayer = !onlinePlayer ? g_game().getDeadPlayer(characterName) : onlinePlayer;
+	if (foundPlayer && foundPlayer->client) {
+		if (foundPlayer->isDead()) {
+			disconnectClient("You are already logged in.");
+			return;
+		}
+
+		auto message = fmt::format("You are already connected through another client. Please use only one client at a time!");
+		if (foundPlayer->getProtocolVersion() != getVersion() && foundPlayer->isOldProtocol() != oldProtocol) {
+			message = fmt::format("You are already logged in using protocol '{}'. Please log out from the other session to connect here.", foundPlayer->getProtocolVersion());
+		}
+
+		foundPlayer->client->disconnectClient(message, DisconnectClient_t::Notice);
 	}
 
 	g_dispatcher().addEvent([self = getThis(), characterName, accountId, operatingSystem] { self->login(characterName, accountId, operatingSystem); }, __FUNCTION__);

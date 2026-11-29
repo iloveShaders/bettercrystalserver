@@ -10607,11 +10607,16 @@ namespace {
 					item->setAttribute(ItemAttribute_t::TIER, tier);
 				}
 
-				if (g_game().internalAddItem(inbox, item, INDEX_WHEREEVER, FLAG_NOLIMIT) != RETURNVALUE_NOERROR) {
+				// Capacity check only, so pass test = true: internalAddItem still runs queryAdd and
+				// queryMaxCount (and Inbox::queryAdd enforces maxInboxItems) but modifies nothing.
+				// A real add can merge into an existing partial stack, and a merged item is left
+				// without a parent, so the internalRemoveItem that used to undo it returned early
+				// even with force -- the merged amount stayed in the inbox and deliverMarketItems
+				// ToInbox then delivered the full amount again on top of it.
+				if (g_game().internalAddItem(inbox, item, INDEX_WHEREEVER, FLAG_NOLIMIT, true) != RETURNVALUE_NOERROR) {
 					return false;
 				}
 
-				g_game().internalRemoveItem(item, -1, false, FLAG_NOLIMIT, true);
 				tmpAmount -= stackCount;
 			}
 			return true;
@@ -10624,11 +10629,9 @@ namespace {
 				item->setAttribute(ItemAttribute_t::TIER, tier);
 			}
 
-			if (g_game().internalAddItem(inbox, item, INDEX_WHEREEVER, FLAG_NOLIMIT) != RETURNVALUE_NOERROR) {
+			if (g_game().internalAddItem(inbox, item, INDEX_WHEREEVER, FLAG_NOLIMIT, true) != RETURNVALUE_NOERROR) {
 				return false;
 			}
-
-			g_game().internalRemoveItem(item, -1, false, FLAG_NOLIMIT, true);
 		}
 
 		return true;
