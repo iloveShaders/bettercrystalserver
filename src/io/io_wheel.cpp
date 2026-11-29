@@ -594,7 +594,7 @@ void IOWheel::slotRedTop150(const std::shared_ptr<Player> &player, uint16_t poin
 // SLOT_RED_200 = 6
 void IOWheel::slotRed200(const std::shared_ptr<Player> &player, uint16_t points, uint8_t vocationCipId, PlayerWheelMethodsBonusData &bonusData) const {
 	if (isKnight(vocationCipId)) {
-		addSpellAugmented(player, bonusData, WheelSlots_t::SLOT_RED_200, points, "Front Sweep");
+		addSpellAugmented(player, bonusData, WheelSlots_t::SLOT_RED_200, points, "Groundshaker"); // 15.30 client tile table: knight RED_200 + BLUE_50 = Groundshaker (was Front Sweep)
 		bonusData.stats.health += 3 * points;
 		bonusData.stats.mana += 1 * points;
 	} else if (isPaladin(vocationCipId)) {
@@ -602,7 +602,7 @@ void IOWheel::slotRed200(const std::shared_ptr<Player> &player, uint16_t points,
 		bonusData.stats.health += 2 * points;
 		bonusData.stats.mana += 3 * points;
 	} else if (isMonk(vocationCipId)) {
-		addSpellAugmented(player, bonusData, WheelSlots_t::SLOT_RED_200, points, "Thousand Fist Blows");
+		addSpellAugmented(player, bonusData, WheelSlots_t::SLOT_RED_200, points, "Chained Penance"); // 15.30 client tile table: monk RED_200 + BLUE_50 = Chained Penance (was Thousand Fist Blows)
 		bonusData.stats.health += 2 * points;
 		bonusData.stats.mana += 2 * points;
 	} else {
@@ -611,7 +611,7 @@ void IOWheel::slotRed200(const std::shared_ptr<Player> &player, uint16_t points,
 				addSpellAugmented(player, bonusData, WheelSlots_t::SLOT_RED_200, points, focusSpellName);
 			}
 		} else {
-			addSpellAugmented(player, bonusData, WheelSlots_t::SLOT_RED_200, points, "Strong Ice Wave");
+			addSpellAugmented(player, bonusData, WheelSlots_t::SLOT_RED_200, points, "Any_Forked_Spell"); // 15.30 client tile table: druid RED_200 + BLUE_50 = Forked Spells (was Strong Ice Wave)
 		}
 		bonusData.stats.health += 1 * points;
 		bonusData.stats.mana += 6 * points;
@@ -676,7 +676,7 @@ void IOWheel::slotRedTop75(const std::shared_ptr<Player> &player, uint16_t point
 // SLOT_RED_MIDDLE_100 = 11
 void IOWheel::slotRedMiddle100(const std::shared_ptr<Player> &player, uint16_t points, uint8_t vocationCipId, PlayerWheelMethodsBonusData &bonusData) const {
 	if (isKnight(vocationCipId)) {
-		addSpellAugmented(player, bonusData, WheelSlots_t::SLOT_RED_MIDDLE_100, points, "Groundshaker"); // 15.25: Groundshaker/Shield Slam augment positions switched
+		addSpellAugmented(player, bonusData, WheelSlots_t::SLOT_RED_MIDDLE_100, points, "Fierce Berserk"); // 15.30 client tile table: knight MIDDLE_100 pair = Annihilation, for which Fierce Berserk is our substitute (was Groundshaker)
 		bonusData.stats.mana += 1 * points;
 	} else if (isPaladin(vocationCipId)) {
 		addSpellAugmented(player, bonusData, WheelSlots_t::SLOT_RED_MIDDLE_100, points, "Divine Dazzle");
@@ -688,7 +688,7 @@ void IOWheel::slotRedMiddle100(const std::shared_ptr<Player> &player, uint16_t p
 		if (isSorcerer(vocationCipId)) {
 			addSpellAugmented(player, bonusData, WheelSlots_t::SLOT_RED_MIDDLE_100, points, "Death Echo");
 		} else {
-			addSpellAugmented(player, bonusData, WheelSlots_t::SLOT_RED_MIDDLE_100, points, "Any_Forked_Spell");
+			addSpellAugmented(player, bonusData, WheelSlots_t::SLOT_RED_MIDDLE_100, points, "Heal Friend"); // 15.30 client tile table: druid MIDDLE_100 pair = Heal Friend (was Any_Forked_Spell)
 		}
 		bonusData.stats.mana += 6 * points;
 	}
@@ -717,7 +717,7 @@ void IOWheel::slotGreenBottom100(const std::shared_ptr<Player> &player, uint16_t
 		addSpellAugmented(player, bonusData, WheelSlots_t::SLOT_GREEN_BOTTOM_100, points, "Divine Barrage");
 		bonusData.stats.health += 2 * points;
 	} else if (isMonk(vocationCipId)) {
-		addSpellAugmented(player, bonusData, WheelSlots_t::SLOT_GREEN_BOTTOM_100, points, "Chained Penance");
+		addSpellAugmented(player, bonusData, WheelSlots_t::SLOT_GREEN_BOTTOM_100, points, "Thousand Fist Blows"); // 15.30 client tile table: monk GREEN_BOTTOM_100 + PURPLE_MIDDLE_100 = Thousand Fist Blows (was Chained Penance)
 		bonusData.stats.health += 2 * points;
 	} else {
 		if (isSorcerer(vocationCipId)) {
@@ -771,7 +771,7 @@ void IOWheel::slotGreen50(const std::shared_ptr<Player> &player, uint16_t points
 void IOWheel::slotRed50(const std::shared_ptr<Player> &player, uint16_t points, uint8_t vocationCipId, PlayerWheelMethodsBonusData &bonusData) const {
 	bonusData.mitigation += MITIGATION_INCREASE * points;
 	if (isKnight(vocationCipId)) {
-		addSpellAugmented(player, bonusData, WheelSlots_t::SLOT_RED_50, points, "Fierce Berserk");
+		addSpellAugmented(player, bonusData, WheelSlots_t::SLOT_RED_50, points, "Front Sweep"); // 15.30 client tile table: knight RED_50 + BLUE_200 = Front Sweep (was Fierce Berserk)
 	} else if (isPaladin(vocationCipId)) {
 		addSpellAugmented(player, bonusData, WheelSlots_t::SLOT_RED_50, points, "Divine Caldera");
 	} else if (isSorcerer(vocationCipId)) {
@@ -779,7 +779,7 @@ void IOWheel::slotRed50(const std::shared_ptr<Player> &player, uint16_t points, 
 	} else if (isMonk(vocationCipId)) {
 		addSpellAugmented(player, bonusData, WheelSlots_t::SLOT_RED_50, points, "Flurry of Blows");
 	} else {
-		addSpellAugmented(player, bonusData, WheelSlots_t::SLOT_RED_50, points, "Heal Friend");
+		addSpellAugmented(player, bonusData, WheelSlots_t::SLOT_RED_50, points, "Strong Ice Wave"); // 15.30 client tile table: druid RED_50 + BLUE_200 = Strong Ice Wave (was Heal Friend)
 	}
 }
 
@@ -834,13 +834,13 @@ void IOWheel::slotBlueTop75(const std::shared_ptr<Player> &player, uint16_t poin
 // SLOT_BLUE_50 = 21
 void IOWheel::slotBlue50(const std::shared_ptr<Player> &player, uint16_t points, uint8_t vocationCipId, PlayerWheelMethodsBonusData &bonusData) const {
 	if (isKnight(vocationCipId)) {
-		addSpellAugmented(player, bonusData, WheelSlots_t::SLOT_BLUE_50, points, "Front Sweep");
+		addSpellAugmented(player, bonusData, WheelSlots_t::SLOT_BLUE_50, points, "Groundshaker"); // 15.30 client tile table: knight RED_200 + BLUE_50 = Groundshaker (was Front Sweep)
 		bonusData.stats.mana += 1 * points;
 	} else if (isPaladin(vocationCipId)) {
 		addSpellAugmented(player, bonusData, WheelSlots_t::SLOT_BLUE_50, points, "Ethereal Barrage");
 		bonusData.stats.mana += 3 * points;
 	} else if (isMonk(vocationCipId)) {
-		addSpellAugmented(player, bonusData, WheelSlots_t::SLOT_BLUE_50, points, "Thousand Fist Blows");
+		addSpellAugmented(player, bonusData, WheelSlots_t::SLOT_BLUE_50, points, "Chained Penance"); // 15.30 client tile table: monk RED_200 + BLUE_50 = Chained Penance (was Thousand Fist Blows)
 		bonusData.stats.mana += 2 * points;
 	} else {
 		if (isSorcerer(vocationCipId)) {
@@ -848,7 +848,7 @@ void IOWheel::slotBlue50(const std::shared_ptr<Player> &player, uint16_t points,
 				addSpellAugmented(player, bonusData, WheelSlots_t::SLOT_BLUE_50, points, focusSpellName);
 			}
 		} else {
-			addSpellAugmented(player, bonusData, WheelSlots_t::SLOT_BLUE_50, points, "Strong Ice Wave");
+			addSpellAugmented(player, bonusData, WheelSlots_t::SLOT_BLUE_50, points, "Any_Forked_Spell"); // 15.30 client tile table: druid RED_200 + BLUE_50 = Forked Spells (was Strong Ice Wave)
 		}
 		bonusData.stats.mana += 6 * points;
 	}
@@ -928,7 +928,7 @@ void IOWheel::slotBlueTop150(const std::shared_ptr<Player> &player, uint16_t poi
 void IOWheel::slotBlueMiddle100(const std::shared_ptr<Player> &player, uint16_t points, uint8_t vocationCipId, PlayerWheelMethodsBonusData &bonusData) const {
 	bonusData.mitigation += MITIGATION_INCREASE * points;
 	if (isKnight(vocationCipId)) {
-		addSpellAugmented(player, bonusData, WheelSlots_t::SLOT_BLUE_MIDDLE_100, points, "Groundshaker"); // 15.25: Groundshaker/Shield Slam augment positions switched
+		addSpellAugmented(player, bonusData, WheelSlots_t::SLOT_BLUE_MIDDLE_100, points, "Fierce Berserk"); // 15.30 client tile table: knight MIDDLE_100 pair = Annihilation, for which Fierce Berserk is our substitute (was Groundshaker)
 	} else if (isPaladin(vocationCipId)) {
 		addSpellAugmented(player, bonusData, WheelSlots_t::SLOT_BLUE_MIDDLE_100, points, "Divine Dazzle");
 	} else if (isMonk(vocationCipId)) {
@@ -937,7 +937,7 @@ void IOWheel::slotBlueMiddle100(const std::shared_ptr<Player> &player, uint16_t 
 		if (isSorcerer(vocationCipId)) {
 			addSpellAugmented(player, bonusData, WheelSlots_t::SLOT_BLUE_MIDDLE_100, points, "Death Echo");
 		} else {
-			addSpellAugmented(player, bonusData, WheelSlots_t::SLOT_BLUE_MIDDLE_100, points, "Any_Forked_Spell");
+			addSpellAugmented(player, bonusData, WheelSlots_t::SLOT_BLUE_MIDDLE_100, points, "Heal Friend"); // 15.30 client tile table: druid MIDDLE_100 pair = Heal Friend (was Any_Forked_Spell)
 		}
 	}
 }
@@ -971,7 +971,7 @@ void IOWheel::slotPurpleMiddle100(const std::shared_ptr<Player> &player, uint16_
 		addSpellAugmented(player, bonusData, WheelSlots_t::SLOT_PURPLE_MIDDLE_100, points, "Divine Barrage");
 		bonusData.stats.capacity += 4 * points;
 	} else if (isMonk(vocationCipId)) {
-		addSpellAugmented(player, bonusData, WheelSlots_t::SLOT_PURPLE_MIDDLE_100, points, "Chained Penance");
+		addSpellAugmented(player, bonusData, WheelSlots_t::SLOT_PURPLE_MIDDLE_100, points, "Thousand Fist Blows"); // 15.30 client tile table: monk GREEN_BOTTOM_100 + PURPLE_MIDDLE_100 = Thousand Fist Blows (was Chained Penance)
 		bonusData.stats.capacity += 5 * points;
 	} else {
 		if (isSorcerer(vocationCipId)) {
@@ -1000,7 +1000,7 @@ void IOWheel::slotPurpleTop150(const std::shared_ptr<Player> &player, uint16_t p
 // SLOT_BLUE_200 = 31
 void IOWheel::slotBlue200(const std::shared_ptr<Player> &player, uint16_t points, uint8_t vocationCipId, PlayerWheelMethodsBonusData &bonusData) const {
 	if (isKnight(vocationCipId)) {
-		addSpellAugmented(player, bonusData, WheelSlots_t::SLOT_BLUE_200, points, "Fierce Berserk");
+		addSpellAugmented(player, bonusData, WheelSlots_t::SLOT_BLUE_200, points, "Front Sweep"); // 15.30 client tile table: knight RED_50 + BLUE_200 = Front Sweep (was Fierce Berserk)
 		bonusData.stats.health += 3 * points;
 		bonusData.stats.mana += 1 * points;
 	} else if (isPaladin(vocationCipId)) {
@@ -1015,7 +1015,7 @@ void IOWheel::slotBlue200(const std::shared_ptr<Player> &player, uint16_t points
 		if (isSorcerer(vocationCipId)) {
 			addSpellAugmented(player, bonusData, WheelSlots_t::SLOT_BLUE_200, points, "Great Fire Wave");
 		} else {
-			addSpellAugmented(player, bonusData, WheelSlots_t::SLOT_BLUE_200, points, "Heal Friend");
+			addSpellAugmented(player, bonusData, WheelSlots_t::SLOT_BLUE_200, points, "Strong Ice Wave"); // 15.30 client tile table: druid RED_50 + BLUE_200 = Strong Ice Wave (was Heal Friend)
 		}
 		bonusData.stats.health += 1 * points;
 		bonusData.stats.mana += 6 * points;
