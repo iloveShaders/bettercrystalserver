@@ -594,7 +594,7 @@ void IOWheel::slotRedTop150(const std::shared_ptr<Player> &player, uint16_t poin
 // SLOT_RED_200 = 6
 void IOWheel::slotRed200(const std::shared_ptr<Player> &player, uint16_t points, uint8_t vocationCipId, PlayerWheelMethodsBonusData &bonusData) const {
 	if (isKnight(vocationCipId)) {
-		addSpellAugmented(player, bonusData, WheelSlots_t::SLOT_RED_200, points, "Groundshaker"); // 15.30 client tile table: knight RED_200 + BLUE_50 = Groundshaker (was Front Sweep)
+		addSpellAugmented(player, bonusData, WheelSlots_t::SLOT_RED_200, points, "Front Sweep"); // 15.30 client tile table: knight 6+21 = perk 12 Front Sweep -- verified correct, do not move
 		bonusData.stats.health += 3 * points;
 		bonusData.stats.mana += 1 * points;
 	} else if (isPaladin(vocationCipId)) {
@@ -676,7 +676,7 @@ void IOWheel::slotRedTop75(const std::shared_ptr<Player> &player, uint16_t point
 // SLOT_RED_MIDDLE_100 = 11
 void IOWheel::slotRedMiddle100(const std::shared_ptr<Player> &player, uint16_t points, uint8_t vocationCipId, PlayerWheelMethodsBonusData &bonusData) const {
 	if (isKnight(vocationCipId)) {
-		addSpellAugmented(player, bonusData, WheelSlots_t::SLOT_RED_MIDDLE_100, points, "Fierce Berserk"); // 15.30 client tile table: knight MIDDLE_100 pair = Annihilation, for which Fierce Berserk is our substitute (was Groundshaker)
+		addSpellAugmented(player, bonusData, WheelSlots_t::SLOT_RED_MIDDLE_100, points, "Groundshaker"); // 15.30 client tile table: knight 11+26 = perk 13 Groundshaker -- verified correct (the 15.25 position swap was right)
 		bonusData.stats.mana += 1 * points;
 	} else if (isPaladin(vocationCipId)) {
 		addSpellAugmented(player, bonusData, WheelSlots_t::SLOT_RED_MIDDLE_100, points, "Divine Dazzle");
@@ -717,7 +717,7 @@ void IOWheel::slotGreenBottom100(const std::shared_ptr<Player> &player, uint16_t
 		addSpellAugmented(player, bonusData, WheelSlots_t::SLOT_GREEN_BOTTOM_100, points, "Divine Barrage");
 		bonusData.stats.health += 2 * points;
 	} else if (isMonk(vocationCipId)) {
-		addSpellAugmented(player, bonusData, WheelSlots_t::SLOT_GREEN_BOTTOM_100, points, "Thousand Fist Blows"); // 15.30 client tile table: monk GREEN_BOTTOM_100 + PURPLE_MIDDLE_100 = Thousand Fist Blows (was Chained Penance)
+		addSpellAugmented(player, bonusData, WheelSlots_t::SLOT_GREEN_BOTTOM_100, points, "Flurry of Blows"); // 15.30 client tile table: monk 13+29 = perk 48 Flurry of Blows (was Chained Penance)
 		bonusData.stats.health += 2 * points;
 	} else {
 		if (isSorcerer(vocationCipId)) {
@@ -771,13 +771,13 @@ void IOWheel::slotGreen50(const std::shared_ptr<Player> &player, uint16_t points
 void IOWheel::slotRed50(const std::shared_ptr<Player> &player, uint16_t points, uint8_t vocationCipId, PlayerWheelMethodsBonusData &bonusData) const {
 	bonusData.mitigation += MITIGATION_INCREASE * points;
 	if (isKnight(vocationCipId)) {
-		addSpellAugmented(player, bonusData, WheelSlots_t::SLOT_RED_50, points, "Front Sweep"); // 15.30 client tile table: knight RED_50 + BLUE_200 = Front Sweep (was Fierce Berserk)
+		addSpellAugmented(player, bonusData, WheelSlots_t::SLOT_RED_50, points, "Fierce Berserk"); // 15.30 client tile table: knight 16+31 = perk 10 Fierce Berserk -- verified correct
 	} else if (isPaladin(vocationCipId)) {
 		addSpellAugmented(player, bonusData, WheelSlots_t::SLOT_RED_50, points, "Divine Caldera");
 	} else if (isSorcerer(vocationCipId)) {
 		addSpellAugmented(player, bonusData, WheelSlots_t::SLOT_RED_50, points, "Great Fire Wave");
 	} else if (isMonk(vocationCipId)) {
-		addSpellAugmented(player, bonusData, WheelSlots_t::SLOT_RED_50, points, "Flurry of Blows");
+		addSpellAugmented(player, bonusData, WheelSlots_t::SLOT_RED_50, points, "Thousand Fist Blows"); // 15.30 client tile table: monk 16+31 = perk 44 = spell_name_exori_mas_amp_pug = Thousand Fist Blows
 	} else {
 		addSpellAugmented(player, bonusData, WheelSlots_t::SLOT_RED_50, points, "Strong Ice Wave"); // 15.30 client tile table: druid RED_50 + BLUE_200 = Strong Ice Wave (was Heal Friend)
 	}
@@ -834,7 +834,7 @@ void IOWheel::slotBlueTop75(const std::shared_ptr<Player> &player, uint16_t poin
 // SLOT_BLUE_50 = 21
 void IOWheel::slotBlue50(const std::shared_ptr<Player> &player, uint16_t points, uint8_t vocationCipId, PlayerWheelMethodsBonusData &bonusData) const {
 	if (isKnight(vocationCipId)) {
-		addSpellAugmented(player, bonusData, WheelSlots_t::SLOT_BLUE_50, points, "Groundshaker"); // 15.30 client tile table: knight RED_200 + BLUE_50 = Groundshaker (was Front Sweep)
+		addSpellAugmented(player, bonusData, WheelSlots_t::SLOT_BLUE_50, points, "Front Sweep"); // 15.30 client tile table: knight 6+21 = perk 12 Front Sweep -- verified correct, do not move
 		bonusData.stats.mana += 1 * points;
 	} else if (isPaladin(vocationCipId)) {
 		addSpellAugmented(player, bonusData, WheelSlots_t::SLOT_BLUE_50, points, "Ethereal Barrage");
@@ -928,7 +928,7 @@ void IOWheel::slotBlueTop150(const std::shared_ptr<Player> &player, uint16_t poi
 void IOWheel::slotBlueMiddle100(const std::shared_ptr<Player> &player, uint16_t points, uint8_t vocationCipId, PlayerWheelMethodsBonusData &bonusData) const {
 	bonusData.mitigation += MITIGATION_INCREASE * points;
 	if (isKnight(vocationCipId)) {
-		addSpellAugmented(player, bonusData, WheelSlots_t::SLOT_BLUE_MIDDLE_100, points, "Fierce Berserk"); // 15.30 client tile table: knight MIDDLE_100 pair = Annihilation, for which Fierce Berserk is our substitute (was Groundshaker)
+		addSpellAugmented(player, bonusData, WheelSlots_t::SLOT_BLUE_MIDDLE_100, points, "Groundshaker"); // 15.30 client tile table: knight 11+26 = perk 13 Groundshaker -- verified correct (the 15.25 position swap was right)
 	} else if (isPaladin(vocationCipId)) {
 		addSpellAugmented(player, bonusData, WheelSlots_t::SLOT_BLUE_MIDDLE_100, points, "Divine Dazzle");
 	} else if (isMonk(vocationCipId)) {
@@ -971,7 +971,7 @@ void IOWheel::slotPurpleMiddle100(const std::shared_ptr<Player> &player, uint16_
 		addSpellAugmented(player, bonusData, WheelSlots_t::SLOT_PURPLE_MIDDLE_100, points, "Divine Barrage");
 		bonusData.stats.capacity += 4 * points;
 	} else if (isMonk(vocationCipId)) {
-		addSpellAugmented(player, bonusData, WheelSlots_t::SLOT_PURPLE_MIDDLE_100, points, "Thousand Fist Blows"); // 15.30 client tile table: monk GREEN_BOTTOM_100 + PURPLE_MIDDLE_100 = Thousand Fist Blows (was Chained Penance)
+		addSpellAugmented(player, bonusData, WheelSlots_t::SLOT_PURPLE_MIDDLE_100, points, "Flurry of Blows"); // 15.30 client tile table: monk 13+29 = perk 48 Flurry of Blows (was Chained Penance)
 		bonusData.stats.capacity += 5 * points;
 	} else {
 		if (isSorcerer(vocationCipId)) {
@@ -1000,7 +1000,7 @@ void IOWheel::slotPurpleTop150(const std::shared_ptr<Player> &player, uint16_t p
 // SLOT_BLUE_200 = 31
 void IOWheel::slotBlue200(const std::shared_ptr<Player> &player, uint16_t points, uint8_t vocationCipId, PlayerWheelMethodsBonusData &bonusData) const {
 	if (isKnight(vocationCipId)) {
-		addSpellAugmented(player, bonusData, WheelSlots_t::SLOT_BLUE_200, points, "Front Sweep"); // 15.30 client tile table: knight RED_50 + BLUE_200 = Front Sweep (was Fierce Berserk)
+		addSpellAugmented(player, bonusData, WheelSlots_t::SLOT_BLUE_200, points, "Fierce Berserk"); // 15.30 client tile table: knight 16+31 = perk 10 Fierce Berserk -- verified correct
 		bonusData.stats.health += 3 * points;
 		bonusData.stats.mana += 1 * points;
 	} else if (isPaladin(vocationCipId)) {
@@ -1008,7 +1008,7 @@ void IOWheel::slotBlue200(const std::shared_ptr<Player> &player, uint16_t points
 		bonusData.stats.health += 2 * points;
 		bonusData.stats.mana += 3 * points;
 	} else if (isMonk(vocationCipId)) {
-		addSpellAugmented(player, bonusData, WheelSlots_t::SLOT_BLUE_200, points, "Flurry of Blows");
+		addSpellAugmented(player, bonusData, WheelSlots_t::SLOT_BLUE_200, points, "Thousand Fist Blows"); // 15.30 client tile table: monk 16+31 = perk 44 = spell_name_exori_mas_amp_pug = Thousand Fist Blows
 		bonusData.stats.health += 2 * points;
 		bonusData.stats.mana += 2 * points;
 	} else {
