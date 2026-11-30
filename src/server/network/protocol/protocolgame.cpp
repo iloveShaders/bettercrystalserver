@@ -4396,6 +4396,51 @@ void ProtocolGame::sendCyclopediaMapSetDiscoveryArea(uint16_t areaId, bool activ
 	writeToOutputBuffer(msg);
 }
 
+void ProtocolGame::sendCyclopediaMapActiveRaid(const Position &pos, bool add) {
+	if (!player || oldProtocol) {
+		return;
+	}
+	// sub 2 (CyclopediaMapDataRaid): coordinate(5B) = field 1, u8 change type = field 2.
+	// Change type is the client's RAID_CHANGE enum: ADD = 0, REMOVE = 1 (name table at client.exe 0x141bb9d48).
+	// On ADD the client stores the coordinate in TCyclopediaMapStorage, emits activeRaidAdded, draws the "!"
+	// on the Cyclopedia map at that exact spot and lights the Cyclopedia button. REMOVE takes the marker away.
+	NetworkMessage msg;
+	msg.addByte(0xDD);
+	msg.addByte(enumToValue(CyclopediaMapData_t::ActiveRaid));
+	msg.addPosition(pos);
+	msg.addByte(add ? 0x00 : 0x01);
+	writeToOutputBuffer(msg);
+}
+
+void ProtocolGame::sendCyclopediaMapImminentRaidMainArea(uint16_t areaId, uint8_t count) {
+	if (!player || oldProtocol) {
+		return;
+	}
+	// sub 3 (CyclopediaMapDataImminentRaid): u16 main area id = field 1, u8 count = field 3.
+	// The client surfaces it as TAreaData.numberOfImminentRaids on the main area's caption.
+	NetworkMessage msg;
+	msg.addByte(0xDD);
+	msg.addByte(enumToValue(CyclopediaMapData_t::ImminentRaidMainArea));
+	msg.add<uint16_t>(areaId);
+	msg.addByte(count);
+	writeToOutputBuffer(msg);
+}
+
+void ProtocolGame::sendCyclopediaMapImminentRaidSubArea(uint16_t subAreaId, uint8_t count) {
+	if (!player || oldProtocol) {
+		return;
+	}
+	// sub 4 (CyclopediaMapDataImminentRaid): u16 sub area id = field 2, u8 count = field 3.
+	// Same message as sub 3; only which id field is populated differs, so the client knows whether the
+	// count belongs to a main area or to a sub area.
+	NetworkMessage msg;
+	msg.addByte(0xDD);
+	msg.addByte(enumToValue(CyclopediaMapData_t::ImminentRaidSubArea));
+	msg.add<uint16_t>(subAreaId);
+	msg.addByte(count);
+	writeToOutputBuffer(msg);
+}
+
 void ProtocolGame::parseCyclopediaMapAction(NetworkMessage &msg, uint8_t recvbyte) {
 	if (oldProtocol || !player) {
 		return;

@@ -13702,6 +13702,24 @@ void Player::sendCyclopediaMapSetDiscoveryArea(uint16_t subAreaId, bool active, 
 	}
 }
 
+void Player::sendCyclopediaMapActiveRaid(const Position &pos, bool add) const {
+	if (client) {
+		client->sendCyclopediaMapActiveRaid(pos, add);
+	}
+}
+
+void Player::sendCyclopediaMapImminentRaidMainArea(uint16_t areaId, uint8_t count) const {
+	if (client) {
+		client->sendCyclopediaMapImminentRaidMainArea(areaId, count);
+	}
+}
+
+void Player::sendCyclopediaMapImminentRaidSubArea(uint16_t subAreaId, uint8_t count) const {
+	if (client) {
+		client->sendCyclopediaMapImminentRaidSubArea(subAreaId, count);
+	}
+}
+
 void Player::sendWeaponProficiencyReshapeOffers(const uint16_t itemId) const {
 	if (client) {
 		client->sendWeaponProficiencyReshapeOffers(itemId);

@@ -1170,6 +1170,10 @@ public:
 	void sendCyclopediaMapSetExploringArea(uint16_t subAreaId) const;
 	void sendCyclopediaMapDonations(uint64_t donationGoal, const std::vector<std::tuple<uint16_t, bool, uint64_t>> &areas) const;
 	void sendCyclopediaMapSetDiscoveryArea(uint16_t subAreaId, bool active, uint8_t poiTarget, const std::vector<std::pair<Position, uint8_t>> &points) const;
+	// Raid markers on the Cyclopedia map (0xDD sub 2/3/4).
+	void sendCyclopediaMapActiveRaid(const Position &pos, bool add) const;
+	void sendCyclopediaMapImminentRaidMainArea(uint16_t areaId, uint8_t count) const;
+	void sendCyclopediaMapImminentRaidSubArea(uint16_t subAreaId, uint8_t count) const;
 	void resetAllWeaponProficiencyPerks(const uint16_t itemId);
 	void applyEquippedWeaponProficiency(const uint16_t itemId);
 	void removeEquippedWeaponProficiency(const uint16_t itemId);

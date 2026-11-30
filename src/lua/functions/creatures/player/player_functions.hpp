@@ -129,6 +129,9 @@ class PlayerFunctions {
 	static int luaPlayerSendDiscoveryExploring(lua_State* L);
 	static int luaPlayerSendDiscoveryDonations(lua_State* L);
 	static int luaPlayerSendDiscoveryArea(lua_State* L);
+	static int luaPlayerSendActiveRaid(lua_State* L);
+	static int luaPlayerSendImminentRaidMainArea(lua_State* L);
+	static int luaPlayerSendImminentRaidSubArea(lua_State* L);
 	static int luaPlayerCheckNewTitles(lua_State* L);
 
 	static int luaPlayerGetFreeCapacity(lua_State* L);

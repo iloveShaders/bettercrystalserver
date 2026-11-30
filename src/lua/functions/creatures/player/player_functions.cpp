@@ -536,6 +536,9 @@ void PlayerFunctions::init(lua_State* L) {
 	Lua::registerMethod(L, "Player", "sendDiscoveryExploring", PlayerFunctions::luaPlayerSendDiscoveryExploring);
 	Lua::registerMethod(L, "Player", "sendDiscoveryDonations", PlayerFunctions::luaPlayerSendDiscoveryDonations);
 	Lua::registerMethod(L, "Player", "sendDiscoveryArea", PlayerFunctions::luaPlayerSendDiscoveryArea);
+	Lua::registerMethod(L, "Player", "sendActiveRaid", PlayerFunctions::luaPlayerSendActiveRaid);
+	Lua::registerMethod(L, "Player", "sendImminentRaidMainArea", PlayerFunctions::luaPlayerSendImminentRaidMainArea);
+	Lua::registerMethod(L, "Player", "sendImminentRaidSubArea", PlayerFunctions::luaPlayerSendImminentRaidSubArea);
 	Lua::registerMethod(L, "Player", "checkNewTitles", PlayerFunctions::luaPlayerCheckNewTitles);
 
 	// OTCR Features
@@ -1630,6 +1633,52 @@ int PlayerFunctions::luaPlayerSendDiscoveryArea(lua_State* L) {
 	}
 
 	player->sendCyclopediaMapSetDiscoveryArea(subAreaId, active, poiTarget, points);
+	Lua::pushBoolean(L, true);
+	return 1;
+}
+
+int PlayerFunctions::luaPlayerSendActiveRaid(lua_State* L) {
+	// player:sendActiveRaid(position[, add = true]) - 0xDD sub 2: puts (or removes) the "!" raid marker
+	// on the Cyclopedia map at that exact position. The client lights the Cyclopedia button by itself.
+	const auto &player = Lua::getUserdataShared<Player>(L, 1);
+	if (!player) {
+		Lua::pushBoolean(L, false);
+		return 1;
+	}
+
+	const Position &position = Lua::getPosition(L, 2);
+	const bool add = lua_isboolean(L, 3) != 0 ? Lua::getBoolean(L, 3) : true;
+	player->sendCyclopediaMapActiveRaid(position, add);
+	Lua::pushBoolean(L, true);
+	return 1;
+}
+
+int PlayerFunctions::luaPlayerSendImminentRaidMainArea(lua_State* L) {
+	// player:sendImminentRaidMainArea(areaId, count) - 0xDD sub 3: how many raids are imminent in a MAIN area.
+	const auto &player = Lua::getUserdataShared<Player>(L, 1);
+	if (!player) {
+		Lua::pushBoolean(L, false);
+		return 1;
+	}
+
+	const auto areaId = Lua::getNumber<uint16_t>(L, 2, 0);
+	const auto count = Lua::getNumber<uint8_t>(L, 3, 0);
+	player->sendCyclopediaMapImminentRaidMainArea(areaId, count);
+	Lua::pushBoolean(L, true);
+	return 1;
+}
+
+int PlayerFunctions::luaPlayerSendImminentRaidSubArea(lua_State* L) {
+	// player:sendImminentRaidSubArea(subAreaId, count) - 0xDD sub 4: same, for a SUB area.
+	const auto &player = Lua::getUserdataShared<Player>(L, 1);
+	if (!player) {
+		Lua::pushBoolean(L, false);
+		return 1;
+	}
+
+	const auto subAreaId = Lua::getNumber<uint16_t>(L, 2, 0);
+	const auto count = Lua::getNumber<uint8_t>(L, 3, 0);
+	player->sendCyclopediaMapImminentRaidSubArea(subAreaId, count);
 	Lua::pushBoolean(L, true);
 	return 1;
 }

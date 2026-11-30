@@ -378,6 +378,12 @@ private:
 	void sendCyclopediaMapDonations(uint64_t donationGoal, const std::vector<std::tuple<uint16_t, bool, uint64_t>> &areas);
 	void sendCyclopediaMapDiscoveryData(const std::vector<std::tuple<uint16_t, uint8_t, uint8_t>> &mainAreas, const std::vector<uint16_t> &discoveredSubAreas, const std::vector<uint16_t> &discoverableSubAreas);
 	void sendCyclopediaMapSetDiscoveryArea(uint16_t areaId, bool active, uint8_t poiTarget, const std::vector<std::pair<Position, uint8_t>> &points);
+	// Raid markers on the Cyclopedia map (RE'd from the 15.30 client, raw parser at client.exe 0x1405fe1c0,
+	// sub-type jump table at 0x1405fe888). The client owns the "!" icon (:/images/icon-raid.png),
+	// the active_raid_tooltip and the glowing Cyclopedia button; the server only reports position/area + count.
+	void sendCyclopediaMapActiveRaid(const Position &pos, bool add);
+	void sendCyclopediaMapImminentRaidMainArea(uint16_t areaId, uint8_t count);
+	void sendCyclopediaMapImminentRaidSubArea(uint16_t subAreaId, uint8_t count);
 	void parseCyclopediaMapAction(NetworkMessage &msg, uint8_t recvbyte); // C2S 0x92 + 0xDB (Map tab: requests / donations)
 	void handleDiscoveryDonation(uint16_t areaId, uint64_t amount);
 
