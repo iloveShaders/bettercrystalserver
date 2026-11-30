@@ -11975,7 +11975,13 @@ uint32_t Game::makeInfluencedMonster() {
 
 		tries++;
 
-		auto random = static_cast<uint32_t>(normal_random(0, static_cast<int32_t>(forgeableMonsters.size() - 1)));
+		// uniform_random, not normal_random: normal_random is a truncated N(0.5, 0.25) mapped
+		// onto the range, so it is heavily centre-biased -- measured over a 100-entry list the
+		// middle index came up ~14x as often as either end, and the first tenth of the list a
+		// fifth as often as the middle tenth. The list follows the monster map ordered by id,
+		// so the newest respawns (highest ids) were almost never chosen. makeFiendishMonster
+		// already uses uniform_random.
+		auto random = static_cast<uint32_t>(uniform_random(0, static_cast<int32_t>(forgeableMonsters.size() - 1)));
 		auto monsterId = forgeableMonsters.at(random);
 		monster = getMonsterByID(monsterId);
 		if (monster == nullptr) {
@@ -12210,18 +12216,22 @@ bool Game::removeFiendishMonster(uint32_t id, bool create /* = true*/) {
 }
 
 void Game::updateForgeableMonsters() {
-	if (auto influencedLimit = getInfluencedLimit();
-	    forgeableMonsters.size() < influencedLimit) {
-		forgeableMonsters.clear();
-		for (const auto &[monsterId, monster] : monsters) {
-			const auto monsterTile = monster->getTile();
-			if (!monsterTile) {
-				continue;
-			}
+	// Rebuilt from scratch on every cycle (EVENT_MS, 10s), the way Canary does it. The old
+	// guard -- only rebuild while `forgeableMonsters.size() < getInfluencedLimit()` -- stopped
+	// rebuilding as soon as the list was already as long as the influenced limit. From then on
+	// the list kept the ids of monsters that had since died and never learned about respawns,
+	// so once the monsters that were alive at startup in a hunting area had been killed,
+	// nothing there could become influenced or fiendish again until a restart. One pass over
+	// the monster map every 10s is cheap next to checkCreatures().
+	forgeableMonsters.clear();
+	for (const auto &[monsterId, monster] : monsters) {
+		const auto monsterTile = monster->getTile();
+		if (!monsterTile) {
+			continue;
+		}
 
-			if (monster->canBeForgeMonster() && !monsterTile->hasFlag(TILESTATE_NOLOGOUT)) {
-				forgeableMonsters.emplace_back(monster->getID());
-			}
+		if (monster->canBeForgeMonster() && !monsterTile->hasFlag(TILESTATE_NOLOGOUT)) {
+			forgeableMonsters.emplace_back(monster->getID());
 		}
 	}
 
