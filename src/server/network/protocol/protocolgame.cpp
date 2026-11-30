@@ -2166,17 +2166,16 @@ void ProtocolGame::parseStartOfflineTraining(NetworkMessage &msg) {
 
 	skills_t skill;
 	switch (skillType) {
-		case 0: // 15.30 client sends fist fighting as skill id 0 (CIP skill order: fist 0, club 1, sword 2, axe 3, distance 4)
-			skill = SKILL_FIST;
-			break;
+		// Client's own EOfflineTrainingSkillType, decoded from 15.30 client.exe:
+		// Sword 1, Axe 2, Club 3, Distance 4, Magic 5, Fist 6
 		case 1:
-			skill = SKILL_CLUB;
-			break;
-		case 2:
 			skill = SKILL_SWORD;
 			break;
-		case 3:
+		case 2:
 			skill = SKILL_AXE;
+			break;
+		case 3:
+			skill = SKILL_CLUB;
 			break;
 		case 4:
 			skill = SKILL_DISTANCE;
