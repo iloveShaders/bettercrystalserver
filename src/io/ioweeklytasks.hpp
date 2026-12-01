@@ -39,9 +39,15 @@ static constexpr uint8_t WEEKLY_DELIVERY_TASKS_NORMAL = 6;
 static constexpr uint8_t WEEKLY_DELIVERY_TASKS_EXPANSION = 9;
 
 // Delivery item definition (loaded from Lua)
+// `count` is the MAXIMUM required amount and `minCount` the minimum; the amount actually
+// asked of a player is rolled per task between the two. Retail (TibiaWiki "Delivery Task")
+// publishes 5-10, 10-20, 25-50, 50-100, 100-200 and 250-500 - every item's minimum is
+// exactly half of its maximum - so the loader fills minCount with count / 2 unless the
+// Lua row carries its own minCount.
 struct DeliveryItemDef {
 	uint16_t itemId = 0;
 	uint16_t count = 0;
+	uint16_t minCount = 0;
 };
 
 // Weekly kill task entry
@@ -282,6 +288,9 @@ private:
 
 	// Helper to calculate kill count for specific creature tasks
 	uint16_t getTaskKillCount(uint32_t playerLevel, uint8_t difficulty) const;
+
+	// Helper to roll the required amount of a delivery task (random, minCount..count)
+	static uint16_t rollDeliveryCount(const DeliveryItemDef &deliveryItem);
 
 	// Helper to calculate reward exp (~1995 * level, capped by difficulty)
 	uint32_t calculateRewardExp(uint32_t playerLevel, uint8_t difficulty) const;

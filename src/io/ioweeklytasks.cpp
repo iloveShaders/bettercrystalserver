@@ -214,7 +214,7 @@ void IOWeeklyTasks::generateWeeklyTasks(const std::shared_ptr<Player> &player, u
 		WeeklyDeliveryTask task;
 		task.index = deliveryTasksGenerated;
 		task.itemId = deliveryItem.itemId;
-		task.totalItems = deliveryItem.count;
+		task.totalItems = rollDeliveryCount(deliveryItem);
 		task.collectedItems = 0;
 		weeklyData.deliveryTasks.push_back(task);
 		deliveryTasksGenerated++;
@@ -890,6 +890,16 @@ void IOWeeklyTasks::initializeDeliveryItems() {
 			item.count = static_cast<uint16_t>(lua_tointeger(L, -1));
 			lua_pop(L, 1);
 
+			// Optional per-row minimum. Retail asks for a random amount between half and the
+			// full count, so an absent (or nonsensical) minCount falls back to count / 2.
+			lua_getfield(L, -1, "minCount");
+			item.minCount = static_cast<uint16_t>(lua_tointeger(L, -1));
+			lua_pop(L, 1);
+
+			if (item.minCount == 0 || item.minCount > item.count) {
+				item.minCount = static_cast<uint16_t>(std::max(1, item.count / 2));
+			}
+
 			if (item.itemId > 0 && item.count > 0) {
 				deliveryItems.push_back(item);
 			}
@@ -1113,6 +1123,18 @@ uint16_t IOWeeklyTasks::getAnyCreatureKillCount(uint8_t difficulty) {
 		default:
 			return 1000;
 	}
+}
+
+uint16_t IOWeeklyTasks::rollDeliveryCount(const DeliveryItemDef &deliveryItem) {
+	// Retail delivery tasks ask for a random amount between the item's published minimum
+	// and maximum (TibiaWiki "Delivery Task": Swampling Club 25-50, Golden Legs 5-10,
+	// Pirate Coin 250-500, ...). The roll happens once, when the task is generated, and is
+	// then stored in the player's task blob.
+	if (deliveryItem.minCount >= deliveryItem.count) {
+		return deliveryItem.count;
+	}
+
+	return static_cast<uint16_t>(uniform_random(deliveryItem.minCount, deliveryItem.count));
 }
 
 uint16_t IOWeeklyTasks::getTaskKillCount(uint32_t /*playerLevel*/, uint8_t difficulty) const {
@@ -1394,7 +1416,7 @@ void IOWeeklyTasks::ensureWeeklyTaskCount(const std::shared_ptr<Player> &player)
 			WeeklyDeliveryTask task;
 			task.index = static_cast<uint8_t>(weeklyData.deliveryTasks.size());
 			task.itemId = deliveryItem.itemId;
-			task.totalItems = deliveryItem.count;
+			task.totalItems = rollDeliveryCount(deliveryItem);
 			task.collectedItems = 0;
 			task.delivered = 0;
 			weeklyData.deliveryTasks.push_back(task);
