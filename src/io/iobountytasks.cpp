@@ -85,17 +85,35 @@ void IOBountyTasks::generateCreatureList(const std::shared_ptr<Player> &player, 
 	auto maxIndex = static_cast<int32_t>(bestiaryList.size() - 1);
 
 	uint8_t creaturesGenerated = 0;
-	uint8_t tries = 0;
+	// uint16_t, not uint8_t: tries++ wrapped at 255, so `tries < 1000` was always true and a
+	// difficulty with too few eligible creatures spun this loop forever instead of giving up.
+	uint16_t tries = 0;
+	// Bias toward preferred creatures so they are more likely to appear (matches global Tibia).
+	// The roll belongs to a task SLOT, not to a draw attempt: most random bestiary picks are
+	// thrown away below (difficulty stars, preyable, duplicates), so one slot costs dozens of
+	// attempts, and rolling inside the loop made the effective per-list chance
+	// 1-(1-p)^attempts - a preferred creature on practically every list regardless of p.
+	// Roll once and hold that decision until a creature is actually added.
+	bool slotRolled = false;
+	bool slotUsesPreferred = false;
 	while (creaturesGenerated < BOUNTY_MAX_CREATURES && tries < 1000) {
-		// Bias toward preferred creatures so they are more likely to appear (matches global Tibia)
+		if (!slotRolled) {
+			slotUsesPreferred = !preferredRaceIds.empty() && uniform_random(1, 100) <= BOUNTY_PREFERRED_BIAS_CHANCE;
+			slotRolled = true;
+		}
+
 		uint16_t raceId;
-		if (!preferredRaceIds.empty() && uniform_random(1, 100) <= BOUNTY_PREFERRED_BIAS_CHANCE) {
+		if (slotUsesPreferred) {
 			std::vector<uint16_t> availablePreferred;
 			for (const uint16_t prefRace : preferredRaceIds) {
 				if (std::count(blackList.begin(), blackList.end(), prefRace) == 0) {
 					availablePreferred.push_back(prefRace);
 				}
 			}
+			// One preferred attempt per slot: if this creature is rejected below (unwanted,
+			// boss, no experience, not preyable) the slot falls back to random draws rather
+			// than redrawing the same unusable creature until the attempt budget runs out.
+			slotUsesPreferred = false;
 			if (!availablePreferred.empty()) {
 				raceId = availablePreferred[uniform_random(0, static_cast<int32_t>(availablePreferred.size() - 1))];
 			} else {
@@ -174,6 +192,8 @@ void IOBountyTasks::generateCreatureList(const std::shared_ptr<Player> &player, 
 
 		bountyData.currentCreaturesList.push_back(creature);
 		creaturesGenerated++;
+		// Slot filled - roll the preferred bias again for the next one.
+		slotRolled = false;
 	}
 
 	bountyData.state = BOUNTY_STATE_SELECTION;
@@ -219,17 +239,29 @@ void IOBountyTasks::fillMissingCreatures(const std::shared_ptr<Player> &player) 
 
 	auto maxIndex = static_cast<int32_t>(bestiaryList.size() - 1);
 	uint8_t creaturesGenerated = static_cast<uint8_t>(bountyData.currentCreaturesList.size());
-	uint8_t tries = 0;
+	// uint16_t, not uint8_t: see generateCreatureList() - the old uint8_t wrapped at 255 and
+	// never satisfied `tries < 1000`.
+	uint16_t tries = 0;
+	// Preferred bias is rolled once per task slot, not per draw attempt. See the long comment
+	// in generateCreatureList() for why.
+	bool slotRolled = false;
+	bool slotUsesPreferred = false;
 	while (creaturesGenerated < BOUNTY_MAX_CREATURES && tries < 1000) {
-		// Bias toward preferred creatures so they are more likely to appear (matches global Tibia)
+		if (!slotRolled) {
+			slotUsesPreferred = !preferredRaceIds.empty() && uniform_random(1, 100) <= BOUNTY_PREFERRED_BIAS_CHANCE;
+			slotRolled = true;
+		}
+
 		uint16_t raceId;
-		if (!preferredRaceIds.empty() && uniform_random(1, 100) <= BOUNTY_PREFERRED_BIAS_CHANCE) {
+		if (slotUsesPreferred) {
 			std::vector<uint16_t> availablePreferred;
 			for (const uint16_t prefRace : preferredRaceIds) {
 				if (std::count(blackList.begin(), blackList.end(), prefRace) == 0) {
 					availablePreferred.push_back(prefRace);
 				}
 			}
+			// One preferred attempt per slot, then fall back to random draws.
+			slotUsesPreferred = false;
 			if (!availablePreferred.empty()) {
 				raceId = availablePreferred[uniform_random(0, static_cast<int32_t>(availablePreferred.size() - 1))];
 			} else {
@@ -300,6 +332,8 @@ void IOBountyTasks::fillMissingCreatures(const std::shared_ptr<Player> &player) 
 
 		bountyData.currentCreaturesList.push_back(creature);
 		creaturesGenerated++;
+		// Slot filled - roll the preferred bias again for the next one.
+		slotRolled = false;
 	}
 }
 

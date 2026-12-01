@@ -74,7 +74,11 @@ static constexpr uint8_t TALISMAN_PATH_COUNT = 4;
 static constexpr uint8_t BOUNTY_MAX_CREATURES = 3;
 static constexpr uint8_t BOUNTY_MAX_LIST_SLOTS = 5;
 static constexpr uint8_t BOUNTY_MAX_REROLL_TASKS = 20;
-static constexpr uint8_t BOUNTY_PREFERRED_BIAS_CHANCE = 50; // % chance per task slot to pull from your preferred list (weighted, matches global)
+// % chance, rolled ONCE per task slot, that the slot is pulled from your preferred list.
+// There are BOUNTY_MAX_CREATURES slots, so a generated list contains at least one preferred
+// creature about 1-(1-p)^3 of the time: 20% -> ~49%, 50% -> ~88%.
+// Must be rolled per slot, never per draw attempt - see generateCreatureList().
+static constexpr uint8_t BOUNTY_PREFERRED_BIAS_CHANCE = 20;
 
 // Talisman tier data as sent in protocol
 struct BountyTalismanTier {
