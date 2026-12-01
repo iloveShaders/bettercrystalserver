@@ -534,6 +534,26 @@ void Npc::onPlayerSellAllLoot(uint32_t playerId, uint16_t itemId, bool ignore, u
 			}
 		}
 
+		// Open the managed-item batch window across this batch's removals.
+		//
+		// Every g_game().internalRemoveItem() below reaches Player::postRemoveNotification with
+		// link == LINK_TOPPARENT, and without this mark that branch runs updateInventoryWeight()
+		// + updateItemsLight() + sendInventoryIds() + sendStats() ONCE PER ITEM REMOVED.
+		// sendInventoryIds is the 0xF5 packet (~820B), so emptying a full 60-page pouch (~1900
+		// stacks) pushed well over a megabyte of inventory packets in ~3 seconds -- every byte of
+		// it zlib-compressed on the dispatcher thread, since packetCompressionLevel is on -- and
+		// the client dropped the connection.
+		//
+		// Batching the SALE was never the problem: MAX_BATCH_SIZE already caps each pass at 100
+		// items and reschedules NPC_SELL_TICKS apart. The cost was per removal, inside the batch.
+		//
+		// markManagedItemActivity() is the same coalescing window looting already uses
+		// (Game::internalCollectManagedItems marks it). postRemoveNotification then only sets
+		// m_batchInventoryUpdateScheduled, and the work happens once in
+		// executeBatchInventoryUpdate(). The window is 500ms and NPC_SELL_TICKS is 150ms, so
+		// re-marking on every batch holds it open for the whole sale.
+		player->markManagedItemActivity();
+
 		for (const auto &[m_itemId, amount] : toSell) {
 			onPlayerSellItem(player, m_itemId, 0, amount, ignore, totalPrice, container);
 		}
@@ -600,6 +620,12 @@ void Npc::onPlayerSellAllLoot(uint32_t playerId, uint16_t itemId, bool ignore, u
 				player->sendTextMessage(MESSAGE_LOOK, ss.str());
 			}
 		}
+
+		// Flush the coalesced inventory/stats/container update here rather than waiting for the
+		// next Player::onThink tick, so the gold this sale just credited shows up at once --
+		// setBankBalance is a bare setter, sendStats is what actually tells the client. No-ops
+		// when nothing was batched.
+		player->executeBatchInventoryUpdate();
 
 		// Refresh ONLY the pouch, and do it from the player's LIVE open-container list.
 		//
