@@ -623,7 +623,12 @@ void IOBountyTasks::claimTaskReward(const std::shared_ptr<Player> &player) {
 
 	player->addExperience(nullptr, rewardExp, true);
 	player->addBountyPoints(static_cast<uint8_t>(rewardPoints));
-	bountyData.rerollTasks += rerollTasksGain;
+	// Clamp to BOUNTY_MAX_REROLL_TASKS. claimDailyReroll() enforces the cap, this path did
+	// not, so every completed task granted BOUNTY_TASKS_REROLL_MULTIPLIER tokens without
+	// bound. The only ceiling was rerollTasks being uint8_t, which silently wrapped past 255
+	// back to near zero. Widened to uint16_t before the add so the sum cannot wrap either.
+	const uint16_t newRerollTotal = static_cast<uint16_t>(bountyData.rerollTasks + rerollTasksGain);
+	bountyData.rerollTasks = static_cast<uint8_t>(std::min<uint16_t>(newRerollTotal, BOUNTY_MAX_REROLL_TASKS));
 
 	player->sendTextMessage(MESSAGE_STATUS, "You have claimed your bounty task reward! (+" + std::to_string(rewardExp) + " exp, +" + std::to_string(rewardPoints) + " bounty points)");
 

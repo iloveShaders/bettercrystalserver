@@ -1108,7 +1108,10 @@ void IOLoginDataLoad::loadPlayerBountyTasks(const std::shared_ptr<Player> &playe
 	bountyData.state = static_cast<BountyTaskState_t>(result->getNumber<uint8_t>("state"));
 	bountyData.selectedDifficulty = static_cast<BountyTaskDifficulty_t>(result->getNumber<uint8_t>("difficulty"));
 	bountyData.bountyPoints = result->getNumber<uint32_t>("bounty_points");
-	bountyData.rerollTasks = result->getNumber<uint8_t>("reroll_tokens");
+	// Clamped on load: claimTaskReward() granted reroll tokens without a cap for a while, so
+	// live rows can hold far more than BOUNTY_MAX_REROLL_TASKS. Trim on login and the
+	// inflated balance is gone from the DB on the next save.
+	bountyData.rerollTasks = std::min<uint8_t>(result->getNumber<uint8_t>("reroll_tokens"), BOUNTY_MAX_REROLL_TASKS);
 	bountyData.freeRerollTimeStamp = result->getNumber<int64_t>("free_reroll");
 
 	// Active task
