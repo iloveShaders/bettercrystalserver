@@ -8994,10 +8994,16 @@ void ProtocolGame::sendOutfitWindow() {
 		for (const auto &mount : g_game().mounts->getMounts()) {
 			if (player->hasMount(mount)) {
 				mounts.emplace_back(mount);
+				// This branch is the old protocol, which carries the mount count in a single
+				// byte. Stop collecting at 255: past that the count below wrapped and the client
+				// read the wrong number of entries, desynchronising the rest of the packet.
+				if (mounts.size() == std::numeric_limits<uint8_t>::max()) {
+					break;
+				}
 			}
 		}
 
-		msg.addByte(mounts.size());
+		msg.addByte(static_cast<uint8_t>(mounts.size()));
 		for (const auto &mount : mounts) {
 			msg.add<uint16_t>(mount->clientId);
 			msg.addString(mount->name);

@@ -952,7 +952,9 @@ public:
 	bool getOutfitAddons(const std::shared_ptr<Outfit> &outfit, uint8_t &addons) const;
 
 	bool changeOutfit(Outfit_t outfit, bool checkList);
-	bool changeMount(uint8_t mountId, bool checkList);
+	// uint16_t: getCurrentMount() already returns uint16_t, so a uint8_t parameter here truncated
+	// every id above 255 on the way in. See Mounts::addAttributes.
+	bool changeMount(uint16_t mountId, bool checkList);
 	void hasRequestedOutfit(bool v) {
 		requestedOutfit = v;
 	}

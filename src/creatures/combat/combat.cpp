@@ -1712,6 +1712,14 @@ void Combat::CombatFunc(const std::shared_ptr<Creature> &caster, const Position 
 
 	// The apply extensions can't modifify the damage value, so we need to create a copy of the damage value
 	auto extensionsDamage = tmpDamage;
+	// Clear per-target damage still sitting on these creatures from an EARLIER combat.
+	// applyExtensions() stores its per-target result on the creature via setCombatDamage(), and
+	// the loop below consumes it -- but only for targets it actually reaches, and only when the
+	// stored value is non-empty. Anything left over from a previous cast would otherwise be
+	// picked up here and applied as though it belonged to this one.
+	for (const auto &affectedTarget : affectedTargets) {
+		affectedTarget->setCombatDamage(CombatDamage());
+	}
 	applyExtensions(caster, affectedTargets, extensionsDamage, params);
 	for (const auto &tile : tileList) {
 		if (canDoCombat(caster, tile, params.aggressive) != RETURNVALUE_NOERROR) {
@@ -1762,6 +1770,13 @@ void Combat::CombatFunc(const std::shared_ptr<Creature> &caster, const Position 
 		combatTileEffects(spectators.data(), caster, tile, params);
 	}
 
+	// Targets that were collected into affectedTargets but never reached -- tile rejected by
+	// canDoCombat(), skipped by targetCasterOrTopMost, or gone from the creature-list copy --
+	// still carry this combat's damage. Drop it so it cannot leak into the next one.
+	for (const auto &affectedTarget : affectedTargets) {
+		affectedTarget->setCombatDamage(CombatDamage());
+	}
+
 	postCombatEffects(caster, origin, toPos, params);
 }
 
@@ -1786,6 +1801,12 @@ void Combat::doCombatHealth(const std::shared_ptr<Creature> &caster, const std::
 	std::vector<std::shared_ptr<Creature>> affectedTargets;
 	affectedTargets.push_back(target);
 	applyExtensions(caster, affectedTargets, damage, params);
+	// Single target: applyExtensions() has already written its result into `damage`, which is what
+	// CombatHealthFunc uses below. The copy it also left on the creature is never read on this
+	// path, so clear it rather than let it surface in a later combat.
+	if (target) {
+		target->setCombatDamage(CombatDamage());
+	}
 
 	if (canCombat) {
 		if (target && caster && params.distanceEffect != CONST_ANI_NONE) {
@@ -1825,6 +1846,12 @@ void Combat::doCombatMana(const std::shared_ptr<Creature> &caster, const std::sh
 	std::vector<std::shared_ptr<Creature>> affectedTargets;
 	affectedTargets.push_back(target);
 	applyExtensions(caster, affectedTargets, damage, params);
+	// Single target: applyExtensions() has already written its result into `damage`, which is what
+	// CombatManaFunc uses below. The copy it also left on the creature is never read on this path,
+	// so clear it rather than let it surface in a later combat.
+	if (target) {
+		target->setCombatDamage(CombatDamage());
+	}
 
 	if (canCombat) {
 		if (caster && target && params.distanceEffect != CONST_ANI_NONE) {

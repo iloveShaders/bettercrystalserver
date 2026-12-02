@@ -10318,8 +10318,16 @@ void Game::playerWeeklyTasksRegenerate(uint32_t playerId, uint8_t difficulty) {
 
 	// Guard: only allow difficulty selection when the week has ended.
 	// Without this check a client packet can wipe mid-week progress at any time.
+	// IOWeeklyTasks sets weeklyProgressFinished = 1 for a fresh player and on the weekly reset,
+	// and 0 when tasks are generated, so != 1 means "tasks are live, do not re-roll". Kept
+	// deliberately stricter than upstream #1158, which only blocks when killTasks is non-empty
+	// and therefore still lets a 0-with-empty-list state re-roll.
 	const auto &weeklyData = player->getWeeklyTaskData();
 	if (weeklyData.weeklyProgressFinished != 1) {
+		// Say why nothing happened and resync the dialog, which otherwise sits waiting on a
+		// reply that never arrives.
+		player->sendTextMessage(MESSAGE_STATUS, "You have already chosen your weekly tasks for this week.");
+		player->sendWeeklyTaskData();
 		return;
 	}
 

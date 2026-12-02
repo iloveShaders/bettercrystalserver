@@ -3566,7 +3566,8 @@ int PlayerFunctions::luaPlayerHasMount(lua_State* L) {
 
 	std::shared_ptr<Mount> mount = nullptr;
 	if (Lua::isNumber(L, 2)) {
-		mount = g_game().mounts->getMountByID(Lua::getNumber<uint8_t>(L, 2));
+		// uint16_t: see MountFunctions::luaCreateMount -- getMountByID takes uint16_t.
+		mount = g_game().mounts->getMountByID(Lua::getNumber<uint16_t>(L, 2));
 	} else {
 		mount = g_game().mounts->getMountByName(Lua::getString(L, 2));
 	}

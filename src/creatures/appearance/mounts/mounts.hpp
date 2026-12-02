@@ -64,8 +64,11 @@ public:
 	std::shared_ptr<Mount> getMountByName(const std::string &name);
 	std::shared_ptr<Mount> getMountByClientID(uint16_t clientId);
 
-	bool addAttributes(uint32_t playerId, uint8_t mountId);
-	bool removeAttributes(uint32_t playerId, uint8_t mountId);
+	// uint16_t to match getMountByID() above and Player::getCurrentMount(), both already uint16_t.
+	// data/XML/mounts.xml is at 250 mounts with ids up to 249, so a uint8_t parameter is six
+	// mounts away from silently truncating ids on the way in.
+	bool addAttributes(uint32_t playerId, uint16_t mountId);
+	bool removeAttributes(uint32_t playerId, uint16_t mountId);
 
 	[[nodiscard]] const phmap::parallel_flat_hash_set<std::shared_ptr<Mount>> &getMounts() const {
 		return mounts;

@@ -445,9 +445,34 @@ bool IOWheel::isMonk(uint8_t vocationId) const {
 }
 
 void IOWheel::addSpellAugmented(const std::shared_ptr<Player> &player, PlayerWheelMethodsBonusData &bonusData, WheelSlots_t slotType, uint16_t points, const std::string &spellName) const {
-	if (isMaxPointAddedToSlot(player, points, slotType)) {
-		bonusData.spells.push_back(spellName);
+	if (!isMaxPointAddedToSlot(player, points, slotType)) {
+		return;
 	}
+
+	// The group placeholders must be expanded here, the same way registerWheelSpellTable() above
+	// expands them. bonusData.spells is consumed by upgradeSpell() (player_wheel.cpp:2728), which
+	// looks each entry up by spell name, so pushing the literal "Any_Forked_Spell" was a silent
+	// no-op and the augment grade never reached the spells it was meant to upgrade. Our 15.30
+	// wheel layout feeds these placeholders in from four slots -- druid SLOT_RED_200 and
+	// SLOT_BLUE_50 (Forked), sorcerer SLOT_GREEN_MIDDLE_100 and SLOT_PURPLE_TOP_100 (Special) --
+	// so all four augments were dead.
+	const std::vector<std::string>* spellGroup = nullptr;
+	if (spellName == "Any_Focus_Mage_Spell") {
+		spellGroup = &InternalPlayerWheel::m_focusSpells;
+	} else if (spellName == "Any_Special_Mage_Spell") {
+		spellGroup = &InternalPlayerWheel::m_specialSpells;
+	} else if (spellName == "Any_Forked_Spell") {
+		spellGroup = &InternalPlayerWheel::m_forkedSpells;
+	}
+
+	if (spellGroup) {
+		for (const std::string &groupSpellName : *spellGroup) {
+			bonusData.spells.push_back(groupSpellName);
+		}
+		return;
+	}
+
+	bonusData.spells.push_back(spellName);
 }
 
 void IOWheel::addVesselResonance(const std::shared_ptr<Player> &player, PlayerWheelMethodsBonusData &bonusData, WheelSlots_t slotType, WheelGemAffinity_t affinity, uint16_t points) const {
