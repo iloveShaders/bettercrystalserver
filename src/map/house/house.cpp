@@ -99,6 +99,34 @@ bool House::tryTransferOwnership(const std::shared_ptr<Player> &player, bool ser
 }
 
 void House::setOwner(uint32_t guid, bool updateDatabase /* = true*/, const std::shared_ptr<Player> &player /* = nullptr*/) {
+	// Resolve the new owner BEFORE anything is written or moved. This lookup used to sit at the
+	// very end of the function, so by the time it failed the houses row had already been
+	// repointed at `guid` and tryTransferOwnership() had emptied the house into a depot, while
+	// owner/ownerName still held the previous values: the house belonged on paper to a character
+	// that does not exist, contained nothing, and could not be reclaimed. Reachable through
+	// house:setHouseOwner(), the auction and transfer resolution in IOMapSerialize, and a trade
+	// to a character deleted before the transfer was applied.
+	std::string newOwnerName;
+	uint32_t newOwnerAccountId = 0;
+	if (guid != 0) {
+		Database &lookupDb = Database::getInstance();
+		std::ostringstream lookupQuery;
+		lookupQuery << "SELECT `name`, `account_id` FROM `players` WHERE `id` = " << guid;
+		const DBResult_ptr lookupResult = lookupDb.storeQuery(lookupQuery.str());
+		if (!lookupResult) {
+			g_logger().warn("[{}] cannot assign house {} to missing player {}", __FUNCTION__, id, guid);
+			return;
+		}
+
+		newOwnerName = lookupResult->getString("name");
+		if (newOwnerName.empty()) {
+			g_logger().warn("[{}] cannot assign house {} to player {} with an empty name", __FUNCTION__, id, guid);
+			return;
+		}
+
+		newOwnerAccountId = lookupResult->getNumber<uint32_t>("account_id");
+	}
+
 	if (updateDatabase && owner != guid) {
 		Database &db = Database::getInstance();
 
@@ -140,21 +168,17 @@ void House::setOwner(uint32_t guid, bool updateDatabase /* = true*/, const std::
 	rentWarnings = 0;
 
 	if (guid != 0) {
-		Database &db = Database::getInstance();
-		std::ostringstream query;
-		query << "SELECT `name`, `account_id` FROM `players` WHERE `id` = " << guid;
-		const DBResult_ptr result = db.storeQuery(query.str());
-		if (!result) {
-			return;
-		}
-
-		const std::string name = result->getString("name");
-		if (!name.empty()) {
-			owner = guid;
-			ownerName = name;
-			ownerAccountId = result->getNumber<uint32_t>("account_id");
-			m_state = CyclopediaHouseState::Rented;
-		}
+		owner = guid;
+		ownerName = newOwnerName;
+		ownerAccountId = newOwnerAccountId;
+		m_state = CyclopediaHouseState::Rented;
+	} else {
+		// clearHouseInfo() zeroes owner and ownerAccountId but never ownerName, so a house that
+		// had just been reset kept advertising its previous owner on the door and in the
+		// cyclopedia until somebody else bought it.
+		owner = 0;
+		ownerName.clear();
+		ownerAccountId = 0;
 	}
 
 	updateDoorDescription();
@@ -1022,6 +1046,12 @@ void Houses::payHouses(RentPeriod_t rentPeriod) const {
 			}
 
 			house->setPaidUntil(paidUntil);
+			// Paying clears the warning counter. Nothing reset it before, so rentWarnings only
+			// ever grew: it is tested against 7 in the else branch below, which made the SEVENTH
+			// missed cycle in the whole life of an ownership evict the player, no matter how many
+			// times they had paid on time in between. setOwner() does zero it, but only on a
+			// change of owner -- exactly when it no longer matters.
+			house->setPayRentWarnings(0);
 		} else {
 			if (house->getPayRentWarnings() < 7) {
 				const int32_t daysLeft = 7 - house->getPayRentWarnings();

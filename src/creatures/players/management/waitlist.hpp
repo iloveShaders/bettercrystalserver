@@ -31,11 +31,24 @@ struct Wait {
 
 using WaitList = std::list<Wait>;
 
+// Which of the two lists an iterator belongs to must be recorded when the entry is made.
+// Deriving it later from player->isPremium() is wrong twice over: premium can be granted or
+// expire while the player is still queued, after which std::distance() walks the list the
+// entry is NOT in, and clientLogin() erases a priorityWaitList iterator from waitList --
+// undefined behaviour that unlinks the node and decrements the wrong list's size, leaving
+// both lists corrupted. Only reachable while the server sits at max_players.
+struct WaitListReference {
+	WaitList::iterator entry;
+	std::size_t slot;
+	// true if entry belongs to priorityWaitList, false if it belongs to waitList
+	bool priority;
+};
+
 struct WaitListInfo {
 	WaitList priorityWaitList;
 	WaitList waitList;
 
-	phmap::flat_hash_map<uint32_t, std::pair<WaitList::iterator, std::size_t>> playerReferences;
+	phmap::flat_hash_map<uint32_t, WaitListReference> playerReferences;
 };
 
 class WaitingList {
