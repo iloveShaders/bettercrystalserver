@@ -5399,7 +5399,15 @@ void Game::playerSeekInContainer(uint32_t playerId, uint8_t containerId, uint16_
 	}
 
 	if (container->isStoreInbox()) {
-		auto enumName = magic_enum::enum_name(static_cast<ContainerCategory_t>(containerCategory)).data();
+		// enum_cast with a fallback, never a bare static_cast. containerCategory arrives
+		// unvalidated from the client -- ProtocolGame::parseSeekInContainer reads it straight off
+		// the wire as a byte -- and ContainerCategory_t has roughly 120 enumerators, so most of
+		// the 256 possible byte values are not members at all. magic_enum::enum_name() returns an
+		// EMPTY string_view for a value it does not recognise, and .data() on that is nullptr,
+		// which was then handed to setAttribute() and to the fmt call below. Any player could
+		// open their store inbox and seek with an out-of-range category byte.
+		const auto category = magic_enum::enum_cast<ContainerCategory_t>(containerCategory).value_or(ContainerCategory_t::All);
+		const std::string enumName(magic_enum::enum_name(category));
 		container->setAttribute(ItemAttribute_t::STORE_INBOX_CATEGORY, enumName);
 		g_logger().debug("Setting new container with store inbox category name {}", enumName);
 	}

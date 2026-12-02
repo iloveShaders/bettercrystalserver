@@ -10046,6 +10046,28 @@ void Player::stowItem(const std::shared_ptr<Item> &item, uint32_t count, bool al
 			totalItemsToStow += stowableToAdd;
 		}
 	} else {
+		// Clamp to what the stack actually holds, and force 1 for a non-stackable.
+		//
+		// `count` is NOT trustworthy here. Game::playerStowItem() does check
+		// `item->getItemCount() < count` before calling us, but it is not the only caller:
+		// Game::playerMoveItem() reaches this via isTryingToStow() when an item is dragged onto
+		// the locker's stash slot, and that path performs no count validation at all -- the byte
+		// comes straight off the move packet.
+		//
+		// Nothing downstream caught it either. stashContainer() gates on internalRemoveItem(),
+		// whose queryRemove() guard reads `count == 0 || (item->isStackable() && count >
+		// item->getItemCount())`. For a NON-stackable that over-count test is skipped entirely, so
+		// removeThing() destroyed the single item while addItemOnStash() credited the full count
+		// (`stashItems[itemId] += amount`, no clamp). And Item::isStowable() does not require
+		// stackability -- market attributes, tier 0, wareId == id and not a container is enough --
+		// so ordinary non-stackable gear qualified. Dragging one piece onto the stash with
+		// count = 255 produced 255 of it, all of them market-tradeable by construction.
+		count = item->isStackable() ? std::min<uint32_t>(count, item->getItemCount()) : 1;
+		if (count == 0) {
+			sendCancelMessage(RETURNVALUE_NOTPOSSIBLE);
+			return;
+		}
+
 		uint32_t stowableToAdd = std::min(count, maxItemsToStow - totalItemsToStow);
 		itemDict.emplace_back(item, stowableToAdd);
 		totalItemsToStow += stowableToAdd;
