@@ -20,6 +20,7 @@
 #include "config/configmanager.hpp"
 #include "creatures/creature.hpp"
 #include "creatures/combat/condition.hpp"
+#include "creatures/combat/spells.hpp"
 #include "creatures/interactions/chat.hpp"
 #include "creatures/players/wheel/player_wheel.hpp"
 #include "creatures/players/player.hpp"
@@ -379,11 +380,24 @@ int GlobalFunctions::luaDoTargetCombatHealth(lua_State* L) {
 	damage.primary.type = combatType;
 	damage.primary.value = normal_random(Lua::getNumber<int32_t>(L, 4), Lua::getNumber<int32_t>(L, 5));
 
-	damage.instantSpellName = Lua::getString(L, 9);
-	damage.runeSpellName = Lua::getString(L, 10);
+	// Slots 8 and 9, not 9 and 10. The signature is
+	// doTargetCombatHealth(cid, target, type, min, max, effect[, origin]), so the two spell names
+	// are the 8th and 9th arguments. Reading 9 and 10 left instantSpellName empty, and
+	// getCombatDataSpell() below looks the spell up by exactly that name -- so every wheel bonus,
+	// gem bonus and augment on a spell dealt through this function was silently dropped.
+	// data/scripts/spells/healing/mass_healing.lua is a live caller passing "Mass Healing" in slot 8.
+	// NOTE: doAreaCombatHealth takes one argument more (area) and correctly reads 9 and 10, and
+	// doAreaCombatMana / doTargetCombatMana are correct for their own arities. Do not "align" them.
+	damage.instantSpellName = Lua::getString(L, 8);
+	damage.runeSpellName = Lua::getString(L, 9);
 	if (creature) {
 		if (const auto &player = creature->getPlayer()) {
-			player->wheel()->getCombatDataSpell(damage);
+			// Mirrors Combat::getCombatDamage(): resolving the spell is only half the job, the
+			// augment still has to be applied. Previously the spell was found and then ignored.
+			const auto &wheelSpell = player->wheel()->getCombatDataSpell(damage);
+			if (wheelSpell && wheelSpell->isInstant()) {
+				wheelSpell->getCombatDataAugment(player, damage);
+			}
 		}
 	}
 
