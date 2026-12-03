@@ -251,6 +251,13 @@ public:
 	bool canWalk() const;
 	bool canTarget() const;
 
+	// Lifetime of a player-owned summon ("utevo res", convince creature rune).
+	// Armed from Creature::setMaster(). Familiars never get an expiry: they schedule their own
+	// removal from data/libs/systems/familiar.lua (familiarTime).
+	void setSummonExpiry(int64_t durationMs);
+	void clearSummonExpiry();
+	bool isSummonExpired() const;
+
 protected:
 	void onExecuteAsyncTasks() override;
 
@@ -279,6 +286,9 @@ private:
 	std::weak_ptr<SpawnMonster> spawnMonster;
 
 	int64_t lastMeleeAttack = 0;
+
+	// OTSYS_TIME() deadline after which this summon despawns; 0 means no expiry.
+	int64_t summonExpiryTime = 0;
 
 	uint16_t totalPlayersOnScreen = 0;
 

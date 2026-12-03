@@ -381,6 +381,7 @@ bool ConfigManager::load() {
 	loadIntConfig(L, STORE_COIN_PACKET, "coinPacketSize", 25);
 	loadIntConfig(L, STORE_COIN_TYPE, "storeCoinType", 0);
 	loadIntConfig(L, STOREINBOX_MAXLIMIT, "storeInboxMaxLimit", 2000);
+	loadIntConfig(L, SUMMON_DURATION, "summonDuration", 30 * 60 * 1000);
 	loadIntConfig(L, T_CONST, "temporaryConst", 2);
 	loadIntConfig(L, BOUNTY_TASKS_EXP_MULTIPLIER, "bountyTasksExpMultiplier", 1);
 	loadIntConfig(L, BOUNTY_TASKS_FREE_REROLL_TIME, "bountyTasksFreeRerollTime", 72000);

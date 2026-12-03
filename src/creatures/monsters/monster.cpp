@@ -229,6 +229,18 @@ bool Monster::isEnemyFaction(Faction_t faction) const {
 }
 
 bool Monster::isPushable() {
+	// A player-owned summon is always pushable, whatever its monster type's flag says, so it can
+	// never wall off a doorway or a staircase for other players. Most summonable and
+	// convinceable types set pushable = false (monk.lua among them), which used to leave a
+	// summon immovable for everyone -- including its own owner, since
+	// Game::playerMoveCreature() gates on isPushable().
+	// Familiars deliberately keep the monster-type flag: that same function already exempts
+	// them from the pushable check, so their behaviour is unchanged.
+	if (isSummon() && !isFamiliar()) {
+		if (const auto &master = getMaster(); master && master->getPlayer()) {
+			return baseSpeed != 0;
+		}
+	}
 	return mType->info.pushable && baseSpeed != 0;
 }
 
@@ -242,6 +254,18 @@ bool Monster::canWalk() const {
 
 bool Monster::canTarget() const {
 	return mType->info.canTarget;
+}
+
+void Monster::setSummonExpiry(int64_t durationMs) {
+	summonExpiryTime = durationMs > 0 ? OTSYS_TIME() + durationMs : 0;
+}
+
+void Monster::clearSummonExpiry() {
+	summonExpiryTime = 0;
+}
+
+bool Monster::isSummonExpired() const {
+	return summonExpiryTime != 0 && OTSYS_TIME() >= summonExpiryTime;
 }
 
 bool Monster::canPushItems() const {
@@ -1110,6 +1134,16 @@ void Monster::onEndCondition(ConditionType_t type) {
 void Monster::onThink(uint32_t interval) {
 	Creature::onThink(interval);
 
+	// Player-owned summons have a limited lifetime; see Creature::setMaster(). Checked before
+	// the monster think event, because that event can return early and would otherwise let a
+	// scripted monster outlive its timer. Removing self here is safe: Game::checkCreatures()
+	// walks its bucket by index and removeCreatureCheck() only clears the creatureCheck flag.
+	if (isSummonExpired()) {
+		g_game().addMagicEffect(getPosition(), CONST_ME_POFF);
+		g_game().removeCreature(static_self_cast<Monster>(), true);
+		return;
+	}
+
 	if (mType->info.thinkEvent != -1) {
 		// onThink(self, interval)
 		LuaScriptInterface* scriptInterface = mType->info.scriptInterface;
@@ -1536,7 +1570,14 @@ void Monster::pushCreatures(const std::shared_ptr<Tile> &tile) {
 
 		for (size_t i = 0; i < creatures->size();) {
 			const auto &monster = creatures->at(i)->getMonster();
-			if (monster && monster->isPushable()) {
+			// Never trample a player's summon. isPushable() now reports true for them so players can
+			// drag them out of a doorway, but this path kills whatever it cannot shove aside and
+			// calls setDropLoot(true) on it -- which would turn "summon a monk, let something walk
+			// over it" into a free loot roll. Tile::queryAdd() already keeps pushing monsters off
+			// those tiles; this covers a stale pathfinding step. Familiars keep the original path.
+			const bool isPlayerSummon = monster && monster->isSummon() && !monster->isFamiliar()
+				&& monster->getMaster() && monster->getMaster()->getPlayer();
+			if (monster && !isPlayerSummon && monster->isPushable()) {
 				if (monster != lastPushedMonster && Monster::pushCreature(monster)) {
 					lastPushedMonster = monster;
 					continue;

@@ -420,7 +420,12 @@ void Creature::checkSummonMove(const Position &newPos, bool teleportSummon) {
 				}
 			}
 
-			if (monster && monster->isSummon() && !monster->isFamiliar() && !teleportSummon && checkRemoveDist) {
+			// Reached only when the teleport above did not happen: either teleportSummons is off,
+			// or the master is inside a protection zone / standing on a teleport. This used to be
+			// gated on !teleportSummon as well, which made the branch dead code whenever
+			// teleportSummons was enabled and left such summons in the world forever.
+			// Familiars stay excluded: they are allowed to follow into a protection zone.
+			if (monster && monster->isSummon() && !monster->isFamiliar() && checkRemoveDist) {
 				despawnMonsterList.push_back(summon);
 			}
 		}
@@ -1416,6 +1421,19 @@ bool Creature::setMaster(const std::shared_ptr<Creature> &newMaster, bool reload
 			oldMaster->m_summons.erase(it);
 		}
 	}
+
+	// Arm the summon lifetime for player-owned summons: "utevo res", the convince creature rune
+	// and Game.createMonster() with a master all funnel through here. Monster-owned summons get
+	// no timer (they live as long as their master), and familiars get none either because they
+	// already schedule their own removal from data/libs/systems/familiar.lua.
+	if (const auto &monster = getMonster(); monster && !monster->isFamiliar()) {
+		if (newMaster && newMaster->getPlayer()) {
+			monster->setSummonExpiry(g_configManager().getNumber(SUMMON_DURATION));
+		} else {
+			monster->clearSummonExpiry();
+		}
+	}
+
 	return true;
 }
 
@@ -1929,17 +1947,50 @@ bool Creature::isLostSummon() {
 	if (!isSummon()) {
 		return false;
 	}
-	const Position &masterPosition = getMaster()->getPosition();
+	// Hold the master for the comparison: getMaster() returns a shared_ptr by value, so binding
+	// a reference straight into its position relied on someone else keeping it alive.
+	const auto &master = getMaster();
+	if (!master) {
+		return false;
+	}
+	const Position &masterPosition = master->getPosition();
 	return std::max<int32_t>(Position::getDistanceX(getPosition(), masterPosition), Position::getDistanceY(getPosition(), masterPosition)) > 30;
 }
 
 void Creature::handleLostSummon(bool teleportSummons) {
-	if (teleportSummons) {
-		g_game().internalTeleport(static_self_cast<Creature>(), getMaster()->getPosition(), true);
-	} else {
-		g_game().removeCreature(static_self_cast<Creature>(), true);
+	const auto &master = getMaster();
+	if (!master) {
+		return;
 	}
+
+	const auto &monster = getMonster();
+	const bool familiar = monster && monster->isFamiliar();
+
+	// Familiars are allowed inside protection zones and follow unconditionally, so their path
+	// through here is left exactly as it was.
+	// A regular summon must NOT be teleported into one. internalTeleport() passes FLAG_NOLIMIT,
+	// which makes Tile::queryAdd() return NOERROR on its first line and skip the protection-zone
+	// rejection that normally stops monsters at the temple door. The summon then lands on a tile
+	// it can never walk out of (Monster::canWalkTo() calls queryAdd() without FLAG_NOLIMIT), that
+	// nobody can push it off (Game::playerMoveCreature() refuses to move a creature from a PZ
+	// tile to a non-PZ tile) and where it cannot be attacked either -- a permanent roadblock.
+	bool canTeleport = teleportSummons;
+	if (canTeleport && !familiar) {
+		const auto &masterTile = master->getTile();
+		if (!masterTile || masterTile->hasFlag(TILESTATE_PROTECTIONZONE) || masterTile->hasFlag(TILESTATE_TELEPORT)) {
+			canTeleport = false;
+		}
+	}
+
+	if (canTeleport) {
+		g_game().internalTeleport(static_self_cast<Creature>(), master->getPosition(), true);
+		g_game().addMagicEffect(getPosition(), CONST_ME_POFF);
+		return;
+	}
+
+	// Nowhere legal to put it, so drop it rather than leave it stranded.
 	g_game().addMagicEffect(getPosition(), CONST_ME_POFF);
+	g_game().removeCreature(static_self_cast<Creature>(), true);
 }
 
 double_t Creature::getReflectPercent(CombatType_t combatType, bool useCharges /*= false*/) const {

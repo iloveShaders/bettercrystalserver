@@ -4298,6 +4298,26 @@ void Player::death(const std::shared_ptr<Creature> &lastHitCreature) {
 
 	loginPosition = town->getTemplePosition();
 
+	// Release player-owned summons on death. The player respawns in the temple while its summons
+	// stay where they died: out of follow range, unable to enter the protection zone, and with
+	// teleportSummons enabled never removed by distance either -- so they used to stay in the
+	// world permanently and block tiles. Iterate a copy: removeCreature() calls
+	// setMaster(nullptr), which erases from m_summons while we are walking it.
+	// Familiars are skipped: they may stand in a protection zone and run their own timer.
+	if (hasSummons()) {
+		for (const auto &summon : std::vector<std::shared_ptr<Creature>>(getSummons())) {
+			if (!summon) {
+				continue;
+			}
+			const auto &summonMonster = summon->getMonster();
+			if (summonMonster && summonMonster->isFamiliar()) {
+				continue;
+			}
+			g_game().addMagicEffect(summon->getPosition(), CONST_ME_POFF);
+			g_game().removeCreature(summon, true);
+		}
+	}
+
 	g_game().sendSingleSoundEffect(static_self_cast<Player>()->getPosition(), sex == PLAYERSEX_FEMALE ? SoundEffect_t::HUMAN_FEMALE_DEATH : SoundEffect_t::HUMAN_MALE_DEATH, getPlayer());
 	if (skillLoss) {
 		int playerDmg = 0;
