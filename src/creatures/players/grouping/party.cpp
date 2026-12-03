@@ -893,7 +893,7 @@ void Party::updateTrackerAnalyzer() {
 	leader->updatePartyTrackerAnalyzer();
 }
 
-void Party::addPlayerLoot(const std::shared_ptr<Player> &player, const std::shared_ptr<Item> &item) {
+void Party::addPlayerLoot(const std::shared_ptr<Player> &player, const std::shared_ptr<Item> &item, uint32_t lootCount) {
 	const auto &leader = getLeader();
 	if (!leader) {
 		return;
@@ -905,7 +905,13 @@ void Party::addPlayerLoot(const std::shared_ptr<Player> &player, const std::shar
 		membersData.emplace_back(playerAnalyzer);
 	}
 
-	uint32_t count = std::max<uint32_t>(1, item->getItemCount());
+	// lootCount is the amount the caller actually credited to the player, handed down from
+	// Player::sendLootStats so this agrees with the 0xCF the client's own loot analyser gets.
+	// item->getItemCount() is read AFTER the move and is the remainder on a partial pickup -- the
+	// complement of what was collected -- so deriving the count here made the party hunt analyser
+	// disagree with the personal one. It drives lootPrice below, so the value was off by the same
+	// factor.
+	uint32_t count = std::max<uint32_t>(1, lootCount);
 	if (auto it = playerAnalyzer->lootMap.find(item->getID()); it != playerAnalyzer->lootMap.end()) {
 		it->second += count;
 	} else {

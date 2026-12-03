@@ -1796,7 +1796,7 @@ void Player::sendLootStats(const std::shared_ptr<Item> &item, uint8_t count) {
 	}
 
 	if (m_party) {
-		m_party->addPlayerLoot(getPlayer(), item);
+		m_party->addPlayerLoot(getPlayer(), item, count);
 	}
 }
 
@@ -9031,6 +9031,13 @@ void Player::postAddNotification(const std::shared_ptr<Thing> &thing, const std:
 		}
 
 		if (isManagedItemBatchActive()) {
+			// updateInventoryWeight() stays eager: it sends nothing, and getFreeCapacity() reads
+			// inventoryWeight. Deferring it to the onThink flush would leave every capacity check
+			// in the rest of the loot burst (Player::hasCapacity, via queryAdd on each further
+			// item) reading a weight up to a full think cycle stale, so a player sitting at their
+			// limit could keep looting a corpse pile past it. What the batch is for is the packet
+			// traffic: sendInventoryIds (0xF5, ~820B), sendStats and the container repaints.
+			updateInventoryWeight();
 			scheduleBatchInventoryUpdate();
 		} else {
 			updateInventoryWeight();
@@ -9115,6 +9122,8 @@ void Player::postRemoveNotification(const std::shared_ptr<Thing> &thing, const s
 		}
 
 		if (isManagedItemBatchActive()) {
+			// Eager updateInventoryWeight() for the same reason as in postAddNotification above.
+			updateInventoryWeight();
 			scheduleBatchInventoryUpdate();
 		} else {
 			updateInventoryWeight();

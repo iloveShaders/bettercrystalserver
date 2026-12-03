@@ -3411,20 +3411,37 @@ void Game::playerQuickLootCorpse(const std::shared_ptr<Player> &player, const st
 		}
 
 		bool success = ret == RETURNVALUE_NOERROR;
+		// How much actually reached the player. A COMPLETE collection leaves the item's own count
+		// untouched (Container::removeThing only rewrites it on a partial removal), so baseCount is
+		// the amount collected. A PARTIAL one leaves the remainder on the item, so the collected
+		// amount is the difference. The analyser used to be handed item->getItemCount() directly,
+		// i.e. the remainder -- the exact complement of what was picked up -- which is why its
+		// per-item totals drifted in both directions while looting a corpse pile.
+		const uint16_t remaining = item->getItemCount();
+		const uint16_t collected = success
+			? baseCount
+			: static_cast<uint16_t>(baseCount > remaining ? baseCount - remaining : 0);
 		if (worth != 0) {
 			missedAnyGold = missedAnyGold || !success;
 			if (success) {
-				player->sendLootStats(item, baseCount);
+				player->sendLootStats(item, static_cast<uint8_t>(collected));
 				totalLootedGold += worth;
 			} else {
-				// item is not completely moved
+				// item is not completely moved. The gold TOTAL was already corrected here, but the
+				// analyser was never told about the part that did get collected.
+				if (collected > 0) {
+					player->sendLootStats(item, static_cast<uint8_t>(collected));
+				}
 				totalLootedGold += worth - item->getWorth();
 			}
 		} else {
 			missedAnyItem = missedAnyItem || !success;
-			if (success || item->getItemCount() != baseCount) {
+			// collected > 0 is the old (success || item->getItemCount() != baseCount) guard: on
+			// success collected == baseCount >= 1, otherwise it is non-zero exactly when the count
+			// changed, i.e. when something moved.
+			if (collected > 0) {
 				totalLootedItems++;
-				player->sendLootStats(item, item->getItemCount());
+				player->sendLootStats(item, static_cast<uint8_t>(collected));
 			}
 		}
 	}
@@ -3637,6 +3654,13 @@ ReturnValue Game::internalCollectManagedItems(const std::shared_ptr<Player> &pla
 	if (!player || !item) {
 		return RETURNVALUE_NOTPOSSIBLE;
 	}
+
+	// Opens the 500ms loot-batch window read by Player::isManagedItemBatchActive(). Without this
+	// call m_lastManagedItemActivity stays 0, the window is never open, and Player::postAddNotification
+	// falls into its unbatched branch -- sendInventoryIds (0xF5, ~820B) + sendStats + onSendContainer
+	// per looted item instead of one flush per think. This is the single funnel every collected item
+	// passes through: quick-loot, autoloot, reward chest and NPC obtain.
+	player->markManagedItemActivity();
 
 	// These checks only apply when looting (not when obtaining items from NPCs)
 	if (isLootContainer) {
@@ -6207,12 +6231,15 @@ bool Game::isDirectLoot(const Position &pos, const std::shared_ptr<Container> &c
 
 void Game::handleDirectLoot(const std::shared_ptr<Player> &player, const std::shared_ptr<Item> &item, const std::shared_ptr<Container> &corpse) {
 	uint32_t worth = item->getWorth();
+	// Read before the move. item->getItemCount() after it is the remainder whenever the stack did
+	// not land whole -- the same trap as playerQuickLootCorpse.
+	const uint16_t baseCount = item->getItemCount();
 	auto category = getObjectCategory(item);
 	auto result = internalCollectManagedItems(player, item, category);
 
 	std::stringstream msg;
 	if (result == RETURNVALUE_NOERROR) {
-		player->sendLootStats(item, item->getItemCount());
+		player->sendLootStats(item, static_cast<uint8_t>(baseCount));
 		msg << "You looted " << (worth ? std::to_string(worth) + " gold." : "1 item.");
 	} else if (result == RETURNVALUE_NOTENOUGHCAPACITY) {
 		msg << "Attention! The loot you are trying to pick up is too heavy.";
