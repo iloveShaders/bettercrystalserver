@@ -246,7 +246,12 @@ bool Database::rollback() {
 
 	if (!tls_pinnedConnection->handle) {
 		g_logger().error("Database not initialized!");
+		// Hand the connection back instead of just dropping the pointer. putConnection()
+		// unlocks only when the connection is no longer the pinned one, so clearing the TLS
+		// pointer on its own leaves this pool connection locked for the rest of uptime.
+		DBConnection* conn = tls_pinnedConnection;
 		tls_pinnedConnection = nullptr;
+		putConnection(conn);
 		return false;
 	}
 
@@ -272,7 +277,10 @@ bool Database::commit() {
 
 	if (!tls_pinnedConnection->handle) {
 		g_logger().error("Database not initialized!");
+		// Same leak as in rollback(): release the connection, do not just drop the pointer.
+		DBConnection* conn = tls_pinnedConnection;
 		tls_pinnedConnection = nullptr;
+		putConnection(conn);
 		return false;
 	}
 
