@@ -402,9 +402,30 @@ void CrystalServer::modulesLoadHelper(bool loaded, std::string moduleName) {
 }
 
 void CrystalServer::shutdown() {
-	g_database().createDatabaseBackup(true);
+	// Every step of the final teardown is marked, because none of them logged anything:
+	// a stall anywhere in this function looked identical from the outside, which is how the
+	// 03:00 restart could hang "while closing the threads" with no output at all.
+	//
+	// Worth knowing while reading these: g_dispatcher().shutdown() only notify_all()s the
+	// condition variable. It does NOT stop the dispatcher loop, which keeps running game
+	// events (checkCreatures, decay, spawns) until ThreadPool::shutdown() sets stopped.
+	g_logger().info("Final shutdown: database backup...");
+	g_database().createDatabaseBackup(true); // returns at once unless mysqlDatabaseBackup is on
+
+	g_logger().info("Final shutdown: waking the dispatcher...");
 	g_dispatcher().shutdown();
+
+	g_logger().info("Final shutdown: metrics...");
 	g_metrics().shutdown();
+
+	// Logs "Shutting down thread pool..." then "Thread pool shutdown complete." around
+	// pool.reset(), which waits for every pool task to finish and joins the threads.
 	inject<ThreadPool>().shutdown();
+
+	// If THIS is the last line in the log, the process is stuck after main, in static
+	// destruction: ~LuaEnvironment() -> lua_close() runs a full Lua GC that finalises every
+	// live userdata. It is slow, CPU-bound and completely silent (and is the same teardown
+	// that data/scripts/globalevents/decay_shutdown_fix.lua exists to keep from crashing).
+	g_logger().info("Final shutdown: exiting process.");
 	std::exit(0);
 }

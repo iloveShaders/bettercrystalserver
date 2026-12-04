@@ -89,7 +89,14 @@ void Dispatcher::asyncWait(size_t requestSize, std::function<void(size_t i)> &&f
 	}
 
 	// This prevents an async call from running inside another async call.
-	if (asyncWaitDisabled) {
+	//
+	// isStopped() is checked for a second reason: below, the dispatcher thread submits work
+	// to the SAME pool it runs in and then blocks on retFuture.wait(). Once
+	// ThreadPool::shutdown() has begun, pool.reset() is waiting for every pool task to
+	// finish - including this dispatcher task - while the loop tasks it is waiting on may
+	// never be run. That is a mutual deadlock during shutdown. Running the partitions
+	// inline costs only parallelism, which is worthless at that point anyway.
+	if (asyncWaitDisabled || threadPool.isStopped()) {
 		for (uint_fast64_t i = 0; i < requestSize; ++i) {
 			f(i);
 		}
