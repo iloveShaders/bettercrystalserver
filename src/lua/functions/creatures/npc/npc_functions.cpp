@@ -656,7 +656,11 @@ int NpcFunctions::luaNpcSellItem(lua_State* L) {
 	//
 	// amount arrives from Lua as a double and createItem() narrows it to uint32_t, so an out-of-range
 	// request is rejected here instead of wrapping. The test is inverted so NaN is rejected too.
-	if (!(amount >= 0.0 && amount <= 4294967295.0)) {
+	//
+	// Lower bound is 1, not 0: createItemBatch() skips a zero count and creates nothing, but
+	// addItemBatch() still calls setupDestination() once, so amount 0 with inBackpacks created a
+	// shopping bag and charged 20 gold for an empty purchase.
+	if (!(amount >= 1.0 && amount <= 4294967295.0)) {
 		Lua::pushBoolean(L, false);
 		player->sendCancelMessage("You cannot buy that amount.");
 		return 1;
@@ -664,18 +668,36 @@ int NpcFunctions::luaNpcSellItem(lua_State* L) {
 
 	const auto requestedAmount = static_cast<uint32_t>(amount);
 	const uint64_t totalCost = static_cast<uint64_t>(requestedAmount) * pricePerUnit;
-	if (totalCost > 0) {
-		if (npc->getCurrency() == ITEM_GOLD_COIN) {
-			if (!g_game().validRemoveMoney(player, totalCost, 0, true)) {
-				Lua::pushBoolean(L, false);
-				player->sendCancelMessage("You do not have enough money.");
-				g_logger().error("[NpcFunctions::luaNpcSellItem (validRemoveMoney)] - Player {} tried to buy {}x item {} for {} at npc {} without the money for it", player->getName(), requestedAmount, itemId, totalCost, npc->getName());
-				return 1;
-			}
-		} else if (totalCost > 0xFFFFFFFFULL || !player->hasItemCountById(npc->getCurrency(), static_cast<uint32_t>(totalCost), false)) {
+
+	// The shopping bags MUST be part of this check. The items and their bags are created below
+	// before any money is taken, and the charge that follows covers both -- but when that charge
+	// fails the code only logs and falls through, with no rollback and no handles to the created
+	// items. So a player who could afford the goods but not the bags kept the entire purchase for
+	// free. calculateBagCost() is an upper bound on the containers addItemBatch() can create, and
+	// the charge below uses the count actually created, which is never higher -- so passing here
+	// guarantees the payment succeeds.
+	const uint64_t bagsCost = Npc::calculateBagCost(it, requestedAmount, ignoreCap, inBackpacks);
+
+	if (npc->getCurrency() == ITEM_GOLD_COIN) {
+		if ((totalCost + bagsCost) > 0 && !g_game().validRemoveMoney(player, totalCost + bagsCost, 0, true)) {
+			Lua::pushBoolean(L, false);
+			player->sendCancelMessage("You do not have enough money.");
+			g_logger().error("[NpcFunctions::luaNpcSellItem (validRemoveMoney)] - Player {} tried to buy {}x item {} for {} at npc {} without the money for it", player->getName(), requestedAmount, itemId, totalCost + bagsCost, npc->getName());
+			return 1;
+		}
+	} else {
+		if (totalCost > 0 && (totalCost > 0xFFFFFFFFULL || !player->hasItemCountById(npc->getCurrency(), static_cast<uint32_t>(totalCost), false))) {
 			Lua::pushBoolean(L, false);
 			player->sendCancelMessage("You do not have enough currency.");
 			g_logger().error("[NpcFunctions::luaNpcSellItem (currency)] - Player {} tried to buy {}x item {} for {} at npc {} without the currency for it", player->getName(), requestedAmount, itemId, totalCost, npc->getName());
+			return 1;
+		}
+		// The bags are paid in gold even when the goods are not -- see the removeMoney(backpackCost)
+		// call on the currency path below.
+		if (bagsCost > 0 && !g_game().validRemoveMoney(player, bagsCost, 0, true)) {
+			Lua::pushBoolean(L, false);
+			player->sendCancelMessage("You do not have enough money for the shopping bags.");
+			g_logger().error("[NpcFunctions::luaNpcSellItem (bags)] - Player {} tried to buy {}x item {} at npc {} without the money for the shopping bags", player->getName(), requestedAmount, itemId, npc->getName());
 			return 1;
 		}
 	}
