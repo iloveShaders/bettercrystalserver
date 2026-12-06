@@ -13868,11 +13868,11 @@ void Player::modifyWeaponProficiencySlot(const uint16_t itemId, const uint8_t pr
 	// the player would simply burn 250 dust on a slot that does nothing. The client prompts to save perk
 	// changes before anything else, so a legitimate shape request always has the perk selected already.
 	const bool targetSlotIsActive = std::find_if(
-									it->second.activePerks.begin(), it->second.activePerks.end(),
-									[&](const WeaponProficiencyPerk &p) {
-										return p.proficiencyLevel == storedLevel && p.perkPosition == storedPosition;
-									}
-								)
+										it->second.activePerks.begin(), it->second.activePerks.end(),
+										[&](const WeaponProficiencyPerk &p) {
+											return p.proficiencyLevel == storedLevel && p.perkPosition == storedPosition;
+										}
+									)
 		!= it->second.activePerks.end();
 	if (!targetSlotIsActive) {
 		sendTextMessage(MESSAGE_FAILURE, "You can only shape a perk you have selected on that level.");
@@ -14163,11 +14163,11 @@ void Player::applyEquippedWeaponProficiency(const uint16_t itemId) {
 			// loop used to say shapes apply "on top of" the tree perks -- that was wrong; player.hpp,
 			// which says a shaped slot overrides the slot's tree perk, had it right.
 			const bool slotIsShaped = std::find_if(
-									  playerProficiencyData.modifiedSlots.begin(), playerProficiencyData.modifiedSlots.end(),
-									  [&](const WeaponProficiencyModifiedSlot &s) {
-										  return s.proficiencyLevel == lvl.proficiencyLevel && s.perkPosition == perk.positionSlot;
-									  }
-								  )
+										  playerProficiencyData.modifiedSlots.begin(), playerProficiencyData.modifiedSlots.end(),
+										  [&](const WeaponProficiencyModifiedSlot &s) {
+											  return s.proficiencyLevel == lvl.proficiencyLevel && s.perkPosition == perk.positionSlot;
+										  }
+									  )
 				!= playerProficiencyData.modifiedSlots.end();
 			if (slotIsShaped) {
 				continue;
@@ -14459,11 +14459,11 @@ void Player::applyEquippedWeaponProficiency(const uint16_t itemId) {
 		// the tree perk and a shaped slot elsewhere on the same level both applied. Not logged: being
 		// shaped but no longer selected is a legitimate state (the player re-picked that level).
 		const bool shapedSlotIsActive = std::find_if(
-										playerProficiencyData.activePerks.begin(), playerProficiencyData.activePerks.end(),
-										[&](const WeaponProficiencyPerk &p) {
-											return p.proficiencyLevel == modSlot.proficiencyLevel && p.perkPosition == modSlot.perkPosition;
-										}
-									)
+											playerProficiencyData.activePerks.begin(), playerProficiencyData.activePerks.end(),
+											[&](const WeaponProficiencyPerk &p) {
+												return p.proficiencyLevel == modSlot.proficiencyLevel && p.perkPosition == modSlot.perkPosition;
+											}
+										)
 			!= playerProficiencyData.activePerks.end();
 		if (!shapedSlotIsActive) {
 			continue;
