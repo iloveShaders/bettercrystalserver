@@ -159,7 +159,11 @@ uint8_t Proficiencies::getMaxProficiencyLevelForItem(uint16_t itemId) const {
 		return 0;
 	}
 
-	const auto* proficiency = getProficiencyByItemId(itemType.proficiencyId);
+	// getProficiencyByItemId() takes an ITEM id and does its own Item::items[] lookup, so handing it
+	// itemType.proficiencyId looked up the item whose id happens to equal that proficiency id --
+	// proficiency ids run 6-496, i.e. ground and wall items, whose own proficiencyId is 0. This
+	// therefore returned 0 for every weapon and logged an error on every call.
+	const auto* proficiency = getProficiencyByItemId(itemId);
 	if (!proficiency) {
 		return 0;
 	}
@@ -174,7 +178,8 @@ uint8_t Proficiencies::getMaxPerksPerProficiencyLevelForItem(uint16_t itemId, ui
 		return 0;
 	}
 
-	const auto* proficiency = getProficiencyByItemId(itemType.proficiencyId);
+	// Same double-dereference as getMaxProficiencyLevelForItem() above; an item id is wanted here.
+	const auto* proficiency = getProficiencyByItemId(itemId);
 	if (!proficiency) {
 		return 0;
 	}

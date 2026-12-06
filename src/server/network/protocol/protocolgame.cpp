@@ -41,6 +41,8 @@
 #include "creatures/players/management/ban.hpp"
 #include "creatures/players/management/waitlist.hpp"
 #include "creatures/players/player.hpp"
+#include "creatures/players/proficiencies/proficiencies.hpp"
+#include "creatures/players/proficiencies/proficiency_tracks.hpp"
 #include "creatures/players/vip/player_vip.hpp"
 #include "creatures/players/wheel/player_wheel.hpp"
 #include "enums/player_icons.hpp"
@@ -11990,19 +11992,125 @@ void ProtocolGame::parseWeaponProficiency(NetworkMessage &msg) {
 	} else if (type == WEAPON_PROFICIENCY_APPLY_PERKS) {
 		const uint16_t itemId = msg.get<uint16_t>();
 
-		auto &proficiency = player->weaponProficiencies[itemId];
-		proficiency.activePerks.clear();
+		// Everything in this branch arrives from the client, and none of it used to be checked.
+		// The official client only offers one perk per unlocked level, and only for the weapon on
+		// screen, so reaching any of the below needs a modified client -- but nothing stopped it.
 
-		const uint8_t sizeActivePerksList = msg.getByte();
-		for (uint8_t i = 0; i < sizeActivePerksList; i++) {
-			const uint8_t proficiencyLevel = msg.getByte();
-			const uint8_t perkPosition = msg.getByte();
-
-			proficiency.activePerks.push_back({ static_cast<uint8_t>(proficiencyLevel + 1),
-			                                    static_cast<uint8_t>(perkPosition + 1) });
+		// GUARD 1 -- the weapon must actually have a proficiency tree.
+		// This was `player->weaponProficiencies[itemId]`, and operator[] default-constructs an
+		// entry for whatever id is named. That map is persisted as the `weapon_proficiencies` blob
+		// on the players row (iologindata_save_player.cpp), so a crafted packet permanently padded
+		// the character with entries for ids that are not weapons, rewritten on every save. This
+		// was the ONLY operator[] on that map outside the DB loader; all 18 other accesses in src
+		// use find(). The lookup is also reused by guard 4 below.
+		const WeaponProficiencyStruct* proficiencyData = g_proficiencies().getProficiencyByItemId(itemId);
+		if (!proficiencyData) {
+			g_logger().warn("[{}] - Player {} sent APPLY_PERKS for item {}, which has no proficiency tree", __FUNCTION__, player->getName(), itemId);
+			return;
 		}
 
+		// GUARD 2 -- the weapon must be in one of the player's hands.
+		// applyEquippedWeaponProficiency() resolves the tree purely from the id handed to it and
+		// then overwrites equippedWeaponProficiency, with no slot check of its own, so naming a
+		// different weapon here swapped that weapon's attack, crit, leech and augment bonuses in
+		// while something else was actually equipped. The check belongs here and not inside that
+		// function: MoveEvent::EquipItem calls it for the slot being filled, and the slot actions
+		// (modify/refine/maximise/clear/reshape) call it server-side, so a slot check in there
+		// would break those legitimate paths.
+		const auto &leftHand = player->getInventoryItem(CONST_SLOT_LEFT);
+		const auto &rightHand = player->getInventoryItem(CONST_SLOT_RIGHT);
+		if (!(leftHand && leftHand->getID() == itemId) && !(rightHand && rightHand->getID() == itemId)) {
+			g_logger().warn("[{}] - Player {} sent APPLY_PERKS for item {} without holding it", __FUNCTION__, player->getName(), itemId);
+			player->sendWeaponProficiencyInfo(itemId);
+			return;
+		}
+
+		// GUARD 5 -- the perk's level must actually be unlocked by the player's experience.
+		// Nothing server-side knew what a proficiency LEVEL was: only cumulative experience is
+		// stored, and the client is left to work out which rows that unlocks. So a modified client
+		// could light a perk on a row it had never earned, all the way down the tree. The curve is
+		// decoded from the client itself -- see proficiency_tracks.hpp.
+		// find() and not operator[]: a player who has never swung this weapon has no entry and must
+		// read as 0 experience rather than being given one here.
+		uint32_t proficiencyExperience = 0;
+		if (const auto storedProficiency = player->weaponProficiencies.find(itemId); storedProficiency != player->weaponProficiencies.end()) {
+			proficiencyExperience = storedProficiency->second.experience;
+		}
+		// The walk can return maxProficiencyLevel + 1, which is Mastery and not a tree row, so it is
+		// clamped before being used to gate rows.
+		const uint8_t reachedLevel = getUnlockedProficiencyLevel(proficiencyExperience, proficiencyData->maxProficiencyLevel, getProficiencyTrackForItem(itemId));
+		const uint8_t unlockedLevels = reachedLevel > proficiencyData->maxProficiencyLevel ? proficiencyData->maxProficiencyLevel : reachedLevel;
+
+		const uint8_t sizeActivePerksList = msg.getByte();
+
+		// Built up separately and only committed once the whole list has been validated, so a
+		// rejected packet cannot leave the player with a half-cleared selection.
+		std::vector<WeaponProficiencyPerk> requestedPerks;
+		requestedPerks.reserve(sizeActivePerksList);
+
+		for (uint8_t i = 0; i < sizeActivePerksList; i++) {
+			// GUARD 3 -- do not read past the end of the message.
+			// sizeActivePerksList is a byte, so up to 510 bytes were claimed here. getByte() does
+			// bounds-check and returns 0 on a short packet, so this was never a memory read -- but
+			// it logged an error for every missing byte and appended that many junk (1,1) perks.
+			if (!msg.canRead(2)) {
+				break;
+			}
+
+			// Stored 1-based, wire is 0-based -- same convention as modifyWeaponProficiencySlot().
+			const uint8_t storedLevel = static_cast<uint8_t>(msg.getByte() + 1);
+			const uint8_t storedPosition = static_cast<uint8_t>(msg.getByte() + 1);
+
+			// GUARD 4 -- the pair must exist in the tree, and at most one perk per level.
+			// Neither was checked, and applyEquippedWeaponProficiency() grants every listed pair
+			// it can find, so a crafted list lit up every perk on every level at once. Matching is
+			// deliberately identical to how that function consumes the list (level.proficiencyLevel
+			// against perk.positionSlot) so the two can never disagree about what is valid.
+			bool pairExists = false;
+			for (const auto &level : proficiencyData->proficiencyDataLevel) {
+				if (level.proficiencyLevel != storedLevel) {
+					continue;
+				}
+				for (const auto &perk : level.proficiencyDataPerks) {
+					if (perk.positionSlot == storedPosition) {
+						pairExists = true;
+						break;
+					}
+				}
+				break;
+			}
+			if (!pairExists) {
+				g_logger().warn("[{}] - Player {} sent APPLY_PERKS for item {} with perk {}/{}, which is not in the tree", __FUNCTION__, player->getName(), itemId, storedLevel, storedPosition);
+				continue;
+			}
+
+			if (storedLevel > unlockedLevels) {
+				g_logger().warn("[{}] - Player {} sent APPLY_PERKS for item {} with a perk on level {}, but only {} level(s) are unlocked at {} proficiency experience", __FUNCTION__, player->getName(), itemId, storedLevel, unlockedLevels, proficiencyExperience);
+				continue;
+			}
+
+			bool levelAlreadyTaken = false;
+			for (const auto &accepted : requestedPerks) {
+				if (accepted.proficiencyLevel == storedLevel) {
+					levelAlreadyTaken = true;
+					break;
+				}
+			}
+			if (levelAlreadyTaken) {
+				g_logger().warn("[{}] - Player {} sent APPLY_PERKS for item {} with more than one perk on level {}", __FUNCTION__, player->getName(), itemId, storedLevel);
+				continue;
+			}
+
+			requestedPerks.push_back({ storedLevel, storedPosition });
+		}
+
+		auto &proficiency = player->weaponProficiencies[itemId];
+		proficiency.activePerks = std::move(requestedPerks);
+
 		player->applyEquippedWeaponProficiency(itemId);
+		// Push the accepted state back so a client that sent something invalid redraws from the
+		// server's view instead of keeping its own.
+		player->sendWeaponProficiencyInfo(itemId);
 
 	} else if (type == WEAPON_PROFICIENCY_MODIFY_SLOT) {
 		const uint16_t itemId = msg.get<uint16_t>();
