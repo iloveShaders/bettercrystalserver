@@ -81,6 +81,7 @@
 #include "creatures/players/wheel/wheel_definitions.hpp"
 #include "creatures/players/proficiencies/proficiencies.hpp"
 #include "creatures/players/proficiencies/proficiencies_definitions.hpp"
+#include "creatures/players/proficiencies/proficiency_tracks.hpp"
 #include "creatures/combat/spells.hpp"
 #include "utils/tools.hpp"
 
@@ -13841,6 +13842,28 @@ void Player::modifyWeaponProficiencySlot(const uint16_t itemId, const uint8_t pr
 	// Store 1-based; the wire request is 0-based.
 	const uint8_t storedLevel = static_cast<uint8_t>(proficiencyLevel + 1);
 	const uint8_t storedPosition = static_cast<uint8_t>(perkPosition + 1);
+
+	// The slot has to be a real one, on a level this character has actually unlocked. Neither was
+	// checked, and applyEquippedWeaponProficiency() applies every modifiedSlots entry unconditionally --
+	// it never cross-references the tree -- so 250 dust inside a protection zone bought a rolled
+	// catalogue perk on a slot that exists in no tree at all, with no proficiency level required.
+	const WeaponProficiencyStruct* proficiencyData = g_proficiencies().getProficiencyByItemId(itemId);
+	if (!proficiencyData) {
+		sendTextMessage(MESSAGE_FAILURE, "This weapon has no proficiency tree.");
+		return;
+	}
+	if (!Proficiencies::hasPerkSlot(*proficiencyData, storedLevel, storedPosition)) {
+		g_logger().warn("[{}] Player {} tried to shape weapon {} slot {}/{}, which is not in the tree", __FUNCTION__, getName(), itemId, storedLevel, storedPosition);
+		sendTextMessage(MESSAGE_FAILURE, "That perk slot does not exist on this weapon.");
+		return;
+	}
+	const uint8_t reachedLevel = getUnlockedProficiencyLevel(it->second.experience, proficiencyData->maxProficiencyLevel, getProficiencyTrackForItem(itemId));
+	if (storedLevel > reachedLevel) {
+		g_logger().warn("[{}] Player {} tried to shape weapon {} slot {}/{} on a locked level ({} unlocked at {} experience)", __FUNCTION__, getName(), itemId, storedLevel, storedPosition, reachedLevel, it->second.experience);
+		sendTextMessage(MESSAGE_FAILURE, "You have not unlocked that proficiency level yet.");
+		return;
+	}
+
 	auto &proficiency = it->second;
 	for (const auto &slot : proficiency.modifiedSlots) {
 		if (slot.proficiencyLevel == storedLevel && slot.perkPosition == storedPosition) {
@@ -13851,6 +13874,14 @@ void Player::modifyWeaponProficiencySlot(const uint16_t itemId, const uint8_t pr
 	const size_t shapedCount = proficiency.modifiedSlots.size();
 	if (shapedCount >= MAX_SHAPED_SLOTS) {
 		sendTextMessage(MESSAGE_FAILURE, "You cannot shape more than two perks on the same weapon.");
+		return;
+	}
+	// The note at the top of this function records that the client additionally requires mastery of the
+	// weapon before it offers the SECOND shaped slot; that was never enforced here. Mastery is level
+	// maxProficiencyLevel + 1, which is what getUnlockedProficiencyLevel() returns once the mastery
+	// threshold is passed. A clean client never asks for this, so the check can only stop a modified one.
+	if (shapedCount >= 1 && reachedLevel <= proficiencyData->maxProficiencyLevel) {
+		sendTextMessage(MESSAGE_FAILURE, "You must master this weapon before shaping a second perk.");
 		return;
 	}
 	const uint64_t cost = shapedCount == 0 ? MODIFY_FIRST_SLOT_DUST_COST : MODIFY_SECOND_SLOT_DUST_COST;
@@ -14084,7 +14115,18 @@ void Player::applyEquippedWeaponProficiency(const uint16_t itemId) {
 
 	equippedWeaponProficiency.reset();
 
+	// Nothing here used to care whether a level had actually been unlocked: the server stores only
+	// cumulative experience and left the client to decide which rows that buys. So perks sitting on
+	// levels the character never earned -- written by a modified client before the APPLY_PERKS guards,
+	// or by any other writer -- kept paying out on every equip. Gating here rather than pruning on load
+	// destroys no stored progress: it just stops applying until the experience is actually there.
+	const uint8_t reachedLevel = getUnlockedProficiencyLevel(playerProficiencyData.experience, proficiencyData->maxProficiencyLevel, getProficiencyTrackForItem(itemId));
+	const uint8_t unlockedLevels = reachedLevel > proficiencyData->maxProficiencyLevel ? proficiencyData->maxProficiencyLevel : reachedLevel;
+
 	for (const auto &lvl : proficiencyData->proficiencyDataLevel) {
+		if (lvl.proficiencyLevel > unlockedLevels) {
+			continue;
+		}
 		for (const auto &perk : lvl.proficiencyDataPerks) {
 			auto perkActive = std::find_if(
 				playerProficiencyData.activePerks.begin(), playerProficiencyData.activePerks.end(),
@@ -14369,6 +14411,13 @@ void Player::applyEquippedWeaponProficiency(const uint16_t itemId) {
 		return best;
 	};
 	for (const auto &modSlot : playerProficiencyData.modifiedSlots) {
+		// Shaped slots were applied unconditionally, never checked against the tree or the unlocked
+		// level -- that is what made modifyWeaponProficiencySlot()'s missing validation actually pay
+		// out. Kept here as well as at the source so slots shaped before that fix simply go inert.
+		if (!Proficiencies::hasPerkSlot(*proficiencyData, modSlot.proficiencyLevel, modSlot.perkPosition) || modSlot.proficiencyLevel > unlockedLevels) {
+			g_logger().warn("[{}] Player {} weapon {}: ignoring shaped slot {}/{} (not in the tree, or above the {} unlocked level(s))", __FUNCTION__, getName(), itemId, modSlot.proficiencyLevel, modSlot.perkPosition, unlockedLevels);
+			continue;
+		}
 		const auto entry = Proficiencies::decodeShapeIndex(static_cast<uint16_t>(modSlot.perkType));
 		if (!entry.valid) {
 			g_logger().warn("[{}] Player {} weapon {}: unknown shaped perk index {}", __FUNCTION__, getName(), itemId, static_cast<uint16_t>(modSlot.perkType));

@@ -102,6 +102,10 @@ public:
 	uint8_t getMaxProficiencyLevelForItem(uint16_t itemId) const;
 	uint8_t getMaxPerksPerProficiencyLevelForItem(uint16_t itemId, uint8_t level) const;
 
+	// "Is (storedLevel, storedPosition) a real slot in this weapon's tree?" -- both stored 1-based.
+	// Static and taking the struct so callers that already hold the pointer need no second lookup.
+	static bool hasPerkSlot(const WeaponProficiencyStruct &proficiency, uint8_t storedLevel, uint8_t storedPosition);
+
 	// 15.30 SHAPE catalogue helpers (pure functions over the constant tables, mirror the official client).
 	// cipVocation = Vocation_t client id (1 knight, 2 paladin, 3 sorcerer, 4 druid, 5 monk; promotions already folded).
 	static uint8_t getShapeRegionForVocation(uint16_t cipVocation);

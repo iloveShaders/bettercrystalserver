@@ -12063,23 +12063,10 @@ void ProtocolGame::parseWeaponProficiency(NetworkMessage &msg) {
 
 			// GUARD 4 -- the pair must exist in the tree, and at most one perk per level.
 			// Neither was checked, and applyEquippedWeaponProficiency() grants every listed pair
-			// it can find, so a crafted list lit up every perk on every level at once. Matching is
-			// deliberately identical to how that function consumes the list (level.proficiencyLevel
-			// against perk.positionSlot) so the two can never disagree about what is valid.
-			bool pairExists = false;
-			for (const auto &level : proficiencyData->proficiencyDataLevel) {
-				if (level.proficiencyLevel != storedLevel) {
-					continue;
-				}
-				for (const auto &perk : level.proficiencyDataPerks) {
-					if (perk.positionSlot == storedPosition) {
-						pairExists = true;
-						break;
-					}
-				}
-				break;
-			}
-			if (!pairExists) {
+			// it can find, so a crafted list lit up every perk on every level at once. The predicate
+			// lives in Proficiencies::hasPerkSlot() so this, Player::modifyWeaponProficiencySlot() and
+			// Player::applyEquippedWeaponProficiency() cannot drift apart about what counts as valid.
+			if (!Proficiencies::hasPerkSlot(*proficiencyData, storedLevel, storedPosition)) {
 				g_logger().warn("[{}] - Player {} sent APPLY_PERKS for item {} with perk {}/{}, which is not in the tree", __FUNCTION__, player->getName(), itemId, storedLevel, storedPosition);
 				continue;
 			}

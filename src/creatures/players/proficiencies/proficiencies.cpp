@@ -192,6 +192,27 @@ uint8_t Proficiencies::getMaxPerksPerProficiencyLevelForItem(uint16_t itemId, ui
 	return 0;
 }
 
+bool Proficiencies::hasPerkSlot(const WeaponProficiencyStruct &proficiency, const uint8_t storedLevel, const uint8_t storedPosition) {
+	// One predicate for "this (level, position) is a real slot in this weapon's tree", shared by the
+	// APPLY_PERKS guard in protocolgame.cpp, Player::modifyWeaponProficiencySlot() and
+	// Player::applyEquippedWeaponProficiency(), so the three can never disagree about what is valid.
+	// Matching is deliberately the same shape applyEquippedWeaponProficiency() uses when it consumes
+	// the list: level.proficiencyLevel against perk.positionSlot, both stored 1-based.
+	for (const auto &level : proficiency.proficiencyDataLevel) {
+		if (level.proficiencyLevel != storedLevel) {
+			continue;
+		}
+		for (const auto &perk : level.proficiencyDataPerks) {
+			if (perk.positionSlot == storedPosition) {
+				return true;
+			}
+		}
+		// Levels are unique in the json, so the first matching level settles it.
+		return false;
+	}
+	return false;
+}
+
 // ---------------------------------------------------------------------------------------------------------------------
 // 15.30 SHAPE catalogue helpers. Pure functions over WEAPON_PROFICIENCY_SHAPE_* that mirror the official client:
 // the index decoder (client FUN_140ef6410), the per-vocation option arrays and the rank curves (client FUN_140ef7de0).
