@@ -4590,6 +4590,14 @@ void Player::death(const std::shared_ptr<Creature> &lastHitCreature) {
 		g_game().internalTeleport(static_self_cast<Player>(), getTemplePosition(), true);
 		g_game().addCreatureHealth(static_self_cast<Player>());
 		g_game().addPlayerMana(static_self_cast<Player>());
+		// This branch revives the player in place, so despawn() never runs and neither does the
+		// spawn() / placeCreature() path that is the only other thing registering a player for the
+		// think loop. health was 0 for at least an instant, which is enough for Game::checkCreatures()
+		// to have dropped it from its bucket -- without this the character keeps playing with
+		// onThink() and executeConditions() dead for the rest of the session (conditions never expire,
+		// so avatar/illusion outfits and in-fight become permanent). addCreatureCheck() is idempotent:
+		// it only restores creatureCheck when the entry is still in a bucket.
+		g_game().addCreatureCheck(static_self_cast<Player>());
 		onThink(EVENT_CREATURE_THINK_INTERVAL);
 		onIdleStatus();
 		sendStats();

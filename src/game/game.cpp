@@ -7304,7 +7304,27 @@ void Game::checkCreatures() {
 	for (size_t i = 0; i < bucket.size(); ++i) {
 		const auto &weak = bucket[i];
 		if (const auto creature = weak.lock()) {
-			if (creature->creatureCheck && creature->isAlive()) {
+			if (!creature->creatureCheck) {
+				// Deliberately deregistered (Game::removeCreatureCheck / Player::despawn): drop the
+				// entry. Clearing inCheckCreaturesVector is what lets addCreatureCheck() put it back.
+				creature->inCheckCreaturesVector = false;
+				continue;
+			}
+
+			// A creature sitting at 0 HP must NOT be dropped here. Creature::changeHealth() defers
+			// onDeath() to a dispatcher event, so there is a window in which health is already 0 while
+			// the creature is still legitimately registered. Anything that brings it back inside that
+			// window -- Player::death()'s revive-in-place branch (skillLoss == false), Gift of Life,
+			// the mana buffer -- keeps the SAME object alive in the world, and addCreatureCheck() is
+			// only ever reached again from creature placement. Evicting it here therefore removed the
+			// player from every bucket for the rest of its session: no onThink and no
+			// executeConditions, so no condition it is given afterwards ever expired (permanent avatar
+			// / illusion outfit, permanent in-fight, no regeneration) and PlayerWheel::onThink()
+			// stopped refreshing its major stats. The entry is kept and only the per-tick work is
+			// skipped; real removal happens via creatureCheck above or when the weak_ptr expires.
+			// Death is deliberately NOT driven from here: changeHealth() already owns it, and calling
+			// onDeath() again would process the same death twice.
+			if (creature->isAlive()) {
 				creature->onThink(EVENT_CREATURE_THINK_INTERVAL);
 				if (creature->getMonster()) {
 					// Monster's onThink runs asynchronously, so delay attacking/conditions
@@ -7317,16 +7337,15 @@ void Game::checkCreatures() {
 					creature->onAttacking(EVENT_CREATURE_THINK_INTERVAL);
 					creature->executeConditions(EVENT_CREATURE_THINK_INTERVAL);
 				}
-				// Keep entry (alive and active)
-				if (writeIndex != i) {
-					bucket[writeIndex] = std::move(bucket[i]);
-				}
-				writeIndex++;
-			} else {
-				creature->inCheckCreaturesVector = false;
 			}
+
+			// Keep entry (still registered)
+			if (writeIndex != i) {
+				bucket[writeIndex] = std::move(bucket[i]);
+			}
+			writeIndex++;
 		}
-		// Dead/expired: don't increment writeIndex (remove entry)
+		// Expired weak_ptr: don't increment writeIndex (remove entry)
 	}
 
 	// Shrink if too many empty slots
