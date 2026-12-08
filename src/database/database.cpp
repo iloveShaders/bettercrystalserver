@@ -302,18 +302,51 @@ bool Database::isRecoverableError(unsigned int error) {
 	return error == CR_SERVER_LOST || error == CR_SERVER_GONE_ERROR || error == CR_CONN_HOST_ERROR || error == 1053 /*ER_SERVER_SHUTDOWN*/ || error == CR_CONNECTION_ERROR;
 }
 
+bool Database::isDeadlockError(unsigned int error) {
+	// 1213 ER_LOCK_DEADLOCK. InnoDB has already rolled the work back and the message itself
+	// says "try restarting transaction": nothing is wrong with the connection, so
+	// isRecoverableError() -- which is about connections that died -- answers no, and the
+	// statement used to be abandoned after a single attempt with only a line in the log. That
+	// is how the startup cleanup could silently skip deleting a character scheduled for
+	// deletion, or skip resetting everyone's daily reward, depending on which side of the race
+	// MySQL picked as the victim.
+	//
+	// 1205 ER_LOCK_WAIT_TIMEOUT is deliberately NOT here. A deadlock is detected and returned
+	// at once, so re-running costs nothing, but a lock wait timeout has already spent the full
+	// innodb_lock_wait_timeout (50s in my.ini) and would likely spend it again: retrying it
+	// here would stall the caller -- during boot, the whole server -- for minutes. A 1205 means
+	// something else is holding the rows for a long time and is worth seeing in the log.
+	return error == 1213;
+}
+
 bool Database::retryQuery(MYSQL* handle, std::string_view query, int retries) {
+	const int maxRetries = retries;
 	while (retries > 0 && mysql_query(handle, query.data()) != 0) {
+		const unsigned int error = mysql_errno(handle);
 		g_logger().error("Query: {}", query.substr(0, 256));
-		g_logger().error("MySQL error [{}]: {}", mysql_errno(handle), mysql_error(handle));
-		if (!isRecoverableError(mysql_errno(handle))) {
+		g_logger().error("MySQL error [{}]: {}", error, mysql_error(handle));
+
+		if (isDeadlockError(error)) {
+			// Re-running the statement by itself is only correct when the statement IS the whole
+			// transaction. Inside an explicit BEGIN, a deadlock rolled back every statement since
+			// that BEGIN, so retrying this one alone would commit a half-finished transaction.
+			// Fail here instead and let the caller's DBTransaction roll back and report.
+			if (tls_pinnedConnection) {
+				return false;
+			}
+			// A deadlock victim is rolled back and ready to go again at once; it does not need the
+			// full second that a dead connection needs to come back.
+			std::this_thread::sleep_for(std::chrono::milliseconds(100));
+		} else if (isRecoverableError(error)) {
+			std::this_thread::sleep_for(std::chrono::seconds(1));
+		} else {
 			return false;
 		}
-		std::this_thread::sleep_for(std::chrono::seconds(1));
+
 		retries--;
 	}
 	if (retries == 0) {
-		g_logger().error("Query {} failed after {} retries.", query, 10);
+		g_logger().error("Query {} failed after {} retries.", query, maxRetries);
 		return false;
 	}
 

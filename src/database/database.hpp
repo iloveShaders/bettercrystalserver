@@ -115,6 +115,11 @@ private:
 
 	static bool isRecoverableError(unsigned int error);
 
+	// InnoDB deadlock. The connection is healthy and the work was already rolled back, so it
+	// is retryable by re-running the statement rather than by reconnecting -- which is why it
+	// is kept apart from the errors isRecoverableError() covers.
+	static bool isDeadlockError(unsigned int error);
+
 	bool retryQuery(MYSQL* handle, std::string_view query, int retries);
 
 	// Acquire a connection from the pool (mutex locked on return).
