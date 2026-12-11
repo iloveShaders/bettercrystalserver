@@ -53,10 +53,21 @@ void IOBosstiary::loadBoostedBoss() {
 	if (date == today) {
 		bossName = result->getString("boostname");
 		bossId = result->getNumber<uint16_t>("raceid");
-		setBossBoostedName(bossName);
-		setBossBoostedId(bossId);
-		g_logger().info("Boosted boss: {}", bossName);
-		return;
+		// Only reuse today's stored pick if it still resolves to a real boss. A row left
+		// behind by a failed roll (empty name / raceid 0), or a boss that has since been
+		// removed from the datapack, would otherwise keep the boosted slot empty for the
+		// rest of the day across every restart, making the client's bosstiary slots
+		// request fail for every player that logs in.
+		if (!bossName.empty() && bossId != 0 && getMonsterTypeByBossRaceId(bossId)) {
+			setBossBoostedName(bossName);
+			setBossBoostedId(bossId);
+			g_logger().info("Boosted boss: {}", bossName);
+			return;
+		}
+
+		g_logger().warn("[{}] Stored boosted boss is invalid (raceid: {}, name: '{}'), rolling a new one.", __FUNCTION__, bossId, bossName);
+		bossName.clear();
+		bossId = 0;
 	}
 
 	// Filter only archfoe bosses
@@ -77,22 +88,31 @@ void IOBosstiary::loadBoostedBoss() {
 	}
 
 	auto oldBossRace = result->getNumber<uint16_t>("raceid");
-	while (true) {
-		uint32_t randomIndex = uniform_random(0, static_cast<int32_t>(bossInfo.size()));
-		auto it = std::next(bossInfo.begin(), randomIndex);
-		if (it == bossInfo.end()) {
-			break;
-		}
 
-		const auto &[randomBossId, randomBossName] = *it;
-		if (randomBossId == oldBossRace) {
+	// Draw from a candidate list that already has yesterday's boss removed, so one
+	// in-range draw always lands on a real boss. The previous loop drew with
+	// uniform_random(0, bossInfo.size()), which is inclusive on BOTH ends, so drawing
+	// size() resolved to end() and broke out leaving the name empty and the race id 0;
+	// that empty pick was then written to `boosted_boss` with no error logged, and the
+	// stored date made every restart that day reuse it.
+	std::vector<std::pair<uint16_t, std::string>> bossCandidates;
+	bossCandidates.reserve(bossInfo.size());
+	for (const auto &[candidateBossId, candidateBossName] : bossInfo) {
+		if (candidateBossId == oldBossRace && bossInfo.size() > 1) {
 			continue;
 		}
 
-		bossName = randomBossName;
-		bossId = randomBossId;
-		break;
+		bossCandidates.emplace_back(candidateBossId, candidateBossName);
 	}
+
+	if (bossCandidates.empty()) {
+		g_logger().error("[{}] Failed to boost a boss. No archfoe boss candidate available. (CODE 04)", __FUNCTION__);
+		return;
+	}
+
+	const auto randomIndex = static_cast<size_t>(uniform_random(0, static_cast<int32_t>(bossCandidates.size() - 1)));
+	bossId = bossCandidates[randomIndex].first;
+	bossName = bossCandidates[randomIndex].second;
 
 	query.str(std::string());
 	query << "UPDATE `boosted_boss` SET ";
