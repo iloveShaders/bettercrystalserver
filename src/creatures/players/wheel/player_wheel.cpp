@@ -1973,7 +1973,14 @@ void PlayerWheel::saveSlotPointsOnPressSaveButton(NetworkMessage &msg) {
 			// is what the setActiveGem affinity/range errors below are reporting.
 			gemIndex = msg.get<uint16_t>();
 		}
-		if (slotSaveFailed) {
+		// Winter Update 2026 replaced the four affinity vessels with eight quality-keyed ones,
+		// so the gem block a 15.33+ client sends does not match the four entries read here.
+		// Misreading it yields wrong or unresolvable indices, and an unresolvable index falls
+		// through to removeActiveGem() -- which, per the note above, PERMANENTLY DELETES the
+		// gem via saveActiveGems(). Discard the mutations for those clients exactly the way a
+		// failed slot save does. REMOVE THIS once the eight-vessel model is ported; until then a
+		// 15.40 player cannot change gems, which is much the lesser harm of the two.
+		if (slotSaveFailed || m_player.isWinter2026Client()) {
 			// Skip gem mutation entirely; active gems stay exactly as they were.
 			continue;
 		}
