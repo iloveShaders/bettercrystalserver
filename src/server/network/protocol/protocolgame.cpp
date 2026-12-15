@@ -40,6 +40,7 @@
 #include "creatures/players/imbuements/imbuements.hpp"
 #include "creatures/players/management/ban.hpp"
 #include "creatures/players/management/waitlist.hpp"
+#include "creatures/players/daily_reward/daily_reward.hpp"
 #include "creatures/players/player.hpp"
 #include "creatures/players/proficiencies/proficiencies.hpp"
 #include "creatures/players/proficiencies/proficiency_tracks.hpp"
@@ -86,6 +87,55 @@
 // This "getIteration" function will allow us to get the total number of iterations that run within a specific map
 // Very useful to send the total amount in certain bytes in the ProtocolGame class
 namespace {
+	// Payload of one reward entry of S2C 0xE4 (after its kind byte)
+	void writeDailyRewardEntry(NetworkMessage &msg, const DailyRewardEntry &entry, bool winter) {
+		switch (entry.kind) {
+			case DAILY_REWARD_KIND_ITEM:
+				msg.add<uint16_t>(entry.itemId);
+				msg.addString(entry.name);
+				msg.addByte(entry.count);
+				break;
+			case DAILY_REWARD_KIND_XP_BOOST:
+				msg.add<uint16_t>(entry.minutes);
+				if (winter) {
+					msg.add<uint16_t>(entry.percent);
+				}
+				break;
+			case DAILY_REWARD_KIND_PREY_WILDCARDS:
+			case DAILY_REWARD_KIND_COSMETIC_TOKENS:
+			case DAILY_REWARD_KIND_BOUNTY_REROLL_TOKENS:
+			default:
+				msg.addByte(entry.count);
+				break;
+		}
+	}
+
+	// One reward object of S2C 0xE4 (the rewards of one day for a free or a Premium account)
+	// 15.33: u8 n, n x { u8 kind, payload }; a day without a reward is a single 00
+	// 15.30: u8 redeemMode (2 = fixed list), u8 n, n x { u8 kind, payload }; a day without a reward is 02 00
+	void writeDailyRewardDay(NetworkMessage &msg, uint8_t currentDay, DailyRewardAccountStatus_t accountStatus, bool winter) {
+		auto entries = g_dailyRewards().getRewardEntries(currentDay, accountStatus == DAILY_REWARD_STATUS_PREMIUM);
+
+		if (!winter) {
+			// A 15.30 client only knows items, prey wildcards and the XP boost
+			std::erase_if(entries, [](const DailyRewardEntry &entry) {
+				return entry.kind != DAILY_REWARD_KIND_ITEM && entry.kind != DAILY_REWARD_KIND_PREY_WILDCARDS && entry.kind != DAILY_REWARD_KIND_XP_BOOST;
+			});
+
+			// A day that only gives tokens is an empty fixed list for it
+			msg.addByte(static_cast<uint8_t>(DAILY_REWARD_SYSTEM_TYPE_TWO));
+		}
+
+		// The valid kinds end at 5, so the list can never get near the one byte count
+		const auto entryCount = static_cast<uint8_t>(std::min<size_t>(entries.size(), std::numeric_limits<uint8_t>::max()));
+		msg.addByte(entryCount);
+		for (uint8_t i = 0; i < entryCount; ++i) {
+			const auto &entry = entries[i];
+			msg.addByte(static_cast<uint8_t>(entry.kind));
+			writeDailyRewardEntry(msg, entry, winter);
+		}
+	}
+
 	template <typename T>
 	uint16_t getVectorIterationIncreaseCount(T &vector) {
 		uint16_t totalIterationCount = 0;
@@ -1012,12 +1062,9 @@ void ProtocolGame::onRecvFirstMessage(NetworkMessage &msg) {
 		otclientV8 = msg.get<uint16_t>(); // 253, 260, 261, ...
 	}
 
-	if (!oldProtocol && (clientVersion < CLIENT_VERSION_MIN || clientVersion > CLIENT_VERSION_MAX)) {
+	if (!oldProtocol && !isSupportedClientVersion(clientVersion)) {
 		ss.str(std::string());
-		ss << "Only clients with protocol " << (CLIENT_VERSION_MIN / 100) << "." << (CLIENT_VERSION_MIN % 100);
-		if constexpr (CLIENT_VERSION_MAX != CLIENT_VERSION_MIN) {
-			ss << " to " << (CLIENT_VERSION_MAX / 100) << "." << (CLIENT_VERSION_MAX % 100);
-		}
+		ss << "Only clients with protocol " << CLIENT_VERSION_UPPER << "." << CLIENT_VERSION_LOWER << " or " << (CLIENT_VERSION_WINTER / 100) << "." << (CLIENT_VERSION_WINTER % 100);
 		if (g_configManager().getBoolean(OLD_PROTOCOL)) {
 			ss << " or 11.00";
 		}
@@ -1638,6 +1685,18 @@ void ProtocolGame::parsePacketFromDispatcher(NetworkMessage &msg, uint8_t recvby
 			break;
 		case 0xD7:
 			parseCloseImbuementWindow(msg);
+			break;
+		// Daily Reward Wall. These three were handled by the Lua module
+		// (data/modules/modules.xml bytes 216/217/218) until the Winter Update 2026 port moved the
+		// daily reward into the source; the module entries are gone, so they are parsed here now.
+		case 0xD8:
+			parseOpenDailyReward(msg);
+			break;
+		case 0xD9:
+			parseOpenDailyRewardHistory(msg);
+			break;
+		case 0xDA:
+			parseSelectDailyReward(msg);
 			break;
 		case 0xDB:
 			parseCyclopediaMapAction(msg, recvbyte);
@@ -2385,7 +2444,37 @@ void ProtocolGame::parseSay(NetworkMessage &msg) {
 	//   [x:u16 LE][y:u16 LE][z:u8][seq:u8]. parseSay historically ignored this tail.
 	// Stash the aimed tile so the cast (crossHairTarget spell) can land there.
 	const int32_t sayRemaining = static_cast<int32_t>(msg.getLength()) - (static_cast<int32_t>(msg.getBufferPosition()) - 7);
-	if (sayRemaining > 0) {
+	if (isWinter2026()) {
+		// 15.33: the aim mode is chosen per action button and replaces C2S 0xC8:
+		//   [aimMode:u8] (0 = facing direction, 1 = cursor tile, 2 = crosshair tile, 3 = towards the
+		//   selected target) and, only for aimMode 1 and 2, [x:u16 LE][y:u16 LE][z:u8]. No trailing byte.
+		uint8_t aimMode = 0;
+		bool hasAimPosition = false;
+		Position aimPos;
+		if (sayRemaining > 0) {
+			aimMode = msg.getByte();
+			if (aimMode > 3) {
+				aimMode = 0;
+			}
+			if (aimMode == 1 || aimMode == 2) {
+				if (msg.canRead(5)) {
+					aimPos.x = msg.get<uint16_t>();
+					aimPos.y = msg.get<uint16_t>();
+					aimPos.z = msg.getByte();
+					hasAimPosition = true;
+				} else {
+					aimMode = 0;
+				}
+			}
+		}
+
+		player->setSpellAimMode(aimMode);
+		if (hasAimPosition) {
+			player->setSpellAimPosition(aimPos);
+		} else {
+			player->clearSpellAimPosition();
+		}
+	} else if (sayRemaining > 0) {
 		const uint8_t aimMode = msg.getByte();
 		if (aimMode != 0 && sayRemaining >= 6) {
 			Position aimPos;
@@ -3719,16 +3808,13 @@ void ProtocolGame::parseBountyTaskAction(NetworkMessage &msg) {
 		}
 		case 2: {
 			uint8_t difficulty = msg.getByte();
-			if (isWinter2026()) {
-				// 15.40: the board's Elite checkbox travels with the difficulty. This server has no
-				// Elite task system, so the byte is consumed and discarded -- but it MUST be consumed,
-				// or everything after it in this packet is read from the wrong offset.
-				msg.getByte();
-			}
+			// 15.33: the Elite setting of the board travels with the difficulty
+			const bool hasElite = isWinter2026();
+			const bool elite = hasElite && msg.getByte() != 0;
 			if (!g_configManager().getBoolean(BOUNTY_TASKS_ENABLED)) {
 				return;
 			}
-			g_game().playerBountyTaskChangeDifficulty(player->getID(), difficulty);
+			g_game().playerBountyTaskChangeDifficulty(player->getID(), difficulty, hasElite, elite);
 			break;
 		}
 		case 3: {
@@ -3739,7 +3825,9 @@ void ProtocolGame::parseBountyTaskAction(NetworkMessage &msg) {
 			break;
 		}
 		case 4: {
-			if (!g_configManager().getBoolean(BOUNTY_TASKS_ENABLED)) {
+			// The daily reroll claim is gone in 15.33 and that client never sends it; a 15.30 client
+			// gets a message and the board as answer (see IOBountyTasks::claimDailyReroll)
+			if (isWinter2026() || !g_configManager().getBoolean(BOUNTY_TASKS_ENABLED)) {
 				return;
 			}
 			g_game().playerBountyTaskClaimReroll(player->getID());
@@ -3801,14 +3889,8 @@ void ProtocolGame::parseBountyTaskAction(NetworkMessage &msg) {
 			break;
 		}
 		case 12: {
-			// PREFERRED_LIST_UNLOCKED. 15.30 sends a u16 slot; 15.40 sends NO body at all.
-			// Either way the slot is ignored downstream: IOBountyTasks::unlockListSlot takes its
-			// argument as /*clientSlot*/ and finds the next locked slot itself, because the client
-			// always sent 0 regardless. So only the read differs between the two clients.
-			uint16_t slot = 0;
-			if (!isWinter2026()) {
-				slot = msg.get<uint16_t>();
-			}
+			// 15.33 sends no body, the server unlocks the next locked slot (a 15.30 client always sends 0)
+			uint16_t slot = isWinter2026() ? 0 : msg.get<uint16_t>();
 			if (!g_configManager().getBoolean(BOUNTY_TASKS_ENABLED)) {
 				return;
 			}
@@ -3961,6 +4043,13 @@ void ProtocolGame::sendResourceBalance(Resource_t resourceType) {
 			break;
 		case RESOURCE_SOULSEALS_POINTS:
 			value = player->getSoulsealsPoints();
+			break;
+		// 15.33 only; the writer below drops both for older clients
+		case RESOURCE_BOUNTY_REROLL_TOKENS:
+			value = player->getRerollTasks();
+			break;
+		case RESOURCE_COSMETIC_TOKENS:
+			value = player->getCosmeticTokens();
 			break;
 		default:
 			return;
@@ -5083,8 +5172,7 @@ void ProtocolGame::sendCyclopediaCharacterStoreSummary() {
 	msg.addByte(CYCLOPEDIA_CHARACTERINFO_STORESUMMARY);
 	msg.addByte(0x00); // 0x00 Here means 'no error'
 	msg.add<uint32_t>(player->getXpBoostTime()); // Remaining Store Xp Boost Time
-	auto remaining = player->kv()->get("daily-reward-xp-boost");
-	msg.add<uint32_t>(remaining ? static_cast<uint32_t>(remaining->getNumber()) : 0); // Remaining Daily Reward Xp Boost Time
+	msg.add<uint32_t>(player->getDailyXpBoostTime()); // Remaining Daily Reward Xp Boost Time
 
 	auto cyclopediaSummary = player->cyclopedia()->getSummary();
 
@@ -6500,15 +6588,54 @@ void ProtocolGame::sendResourceBalance(Resource_t resourceType, uint64_t value) 
 		return;
 	}
 
+	const bool winterOnly = resourceType == RESOURCE_BOUNTY_REROLL_TOKENS || resourceType == RESOURCE_COSMETIC_TOKENS;
+	if (winterOnly && !isWinter2026()) {
+		// a 15.30 client does not know these types
+		return;
+	}
+
 	NetworkMessage msg;
 	msg.addByte(0xEE);
 	msg.addByte(resourceType);
-	if (resourceType == RESOURCE_BOUNTY_POINTS || resourceType == RESOURCE_SOULSEALS_POINTS) {
-		msg.add<uint32_t>(static_cast<uint32_t>(value));
+	if (isResourceBalanceU32(resourceType)) {
+		msg.add<uint32_t>(static_cast<uint32_t>(std::min<uint64_t>(value, std::numeric_limits<uint32_t>::max())));
 	} else {
 		msg.add<uint64_t>(value);
 	}
 	writeToOutputBuffer(msg);
+}
+
+bool ProtocolGame::isResourceBalanceU32(uint8_t resourceType) const {
+	switch (resourceType) {
+		case RESOURCE_CHARM:
+		case RESOURCE_MINOR_CHARM:
+		case RESOURCE_MAX_CHARM:
+		case RESOURCE_MAX_MINOR_CHARM:
+		case RESOURCE_BOUNTY_POINTS:
+		case RESOURCE_SOULSEALS_POINTS:
+			return true;
+		// the 15.33 client reads these as 4 bytes as well; 15.30 keeps the 8 byte value
+		case RESOURCE_NPC_TRADE_QUEST_FLAG_CURRENCY:
+		case RESOURCE_WHEEL_POINTS:
+		case RESOURCE_BOUNTY_REROLL_TOKENS:
+		case RESOURCE_COSMETIC_TOKENS:
+			return isWinter2026();
+		default:
+			return false;
+	}
+}
+
+uint8_t ProtocolGame::getDailyRewardStreakLength() const {
+	if (!player) {
+		return 0;
+	}
+
+	const auto streakKV = player->kv()->scoped("daily-reward")->get("streak");
+	if (!streakKV || !streakKV.has_value()) {
+		return 0;
+	}
+
+	return static_cast<uint8_t>(std::clamp<int64_t>(static_cast<int64_t>(streakKV->getNumber()), 0, std::numeric_limits<uint8_t>::max()));
 }
 
 void ProtocolGame::sendSoulSealsWindow() {
@@ -6538,9 +6665,17 @@ void ProtocolGame::sendBountyTaskData(const BountyTaskData &bountyData) {
 		return;
 	}
 
+	const bool winter = isWinter2026();
+	// The dust of an Elite task is only granted to Premium accounts, so it is only shown to them
+	const bool showDust = player->isPremium();
+
 	sendResourceBalance(RESOURCE_BOUNTY_POINTS, player->getBountyPoints());
 	sendResourceBalance(RESOURCE_TASK_HUNTING, player->getTaskHuntingPoints());
 	sendResourceBalance(RESOURCE_SOULSEALS_POINTS, player->getSoulsealsPoints());
+	// 15.33: the reroll tokens left the board. The client takes them from this balance while it reads
+	// the board, so it has to be sent first. Both calls send nothing to a 15.30 client.
+	sendResourceBalance(RESOURCE_BOUNTY_REROLL_TOKENS, bountyData.rerollTasks);
+	sendResourceBalance(RESOURCE_COSMETIC_TOKENS, player->getCosmeticTokens());
 
 	if (isWinter2026()) {
 		// 15.40 BOUNTY BOARD. Layout taken from a working 15.40 server whose own notes record it as
@@ -6639,52 +6774,58 @@ void ProtocolGame::sendBountyTaskData(const BountyTaskData &bountyData) {
 	msg.addByte(0x5B);
 	msg.addByte(TASK_BOARD_BOUNTY);
 
-	if (bountyData.state == BOUNTY_STATE_ACTIVE) {
+	// 15.30: u8 idx, u16 raceId, u16 requiredKills, u32 rewardExp, u8 rewardBountyPoints, u16 currentKills, u8 claimType, u8 grade (0..2)
+	// 15.33: u8 idx, u16 raceId, u16 requiredKills, u32 rewardExp, u16 rewardBountyPoints, u16 currentKills, u8 claimType, u8 grade (0..3), bool isElite, u16 rewardDust
+	const auto writeTask = [&msg, winter, showDust](uint8_t index, uint16_t raceId, uint16_t requiredKills, uint32_t rewardExp, uint16_t rewardBountyPoints, uint16_t currentKills, uint8_t claimType, uint8_t grade, bool isElite, uint16_t rewardDust) {
+		msg.addByte(index);
+		msg.add<uint16_t>(raceId);
+		msg.add<uint16_t>(requiredKills);
+		msg.add<uint32_t>(rewardExp);
+		if (winter) {
+			msg.add<uint16_t>(rewardBountyPoints);
+		} else {
+			msg.addByte(static_cast<uint8_t>(std::min<uint16_t>(rewardBountyPoints, std::numeric_limits<uint8_t>::max())));
+		}
+		msg.add<uint16_t>(currentKills);
+		msg.addByte(std::min<uint8_t>(claimType, static_cast<uint8_t>(BOUNTY_CLAIM_REWARD_CLICKED)));
+		// Platinum does not exist for a 15.30 client, it is shown as Gold there
+		msg.addByte(std::min<uint8_t>(grade, static_cast<uint8_t>(winter ? BOUNTY_GRADE_PLATINUM : BOUNTY_GRADE_GOLD)));
+		if (winter) {
+			msg.addByte(isElite ? 0x01 : 0x00);
+			msg.add<uint16_t>(isElite && showDust ? rewardDust : 0);
+		}
+	};
+
+	if (bountyData.state == BOUNTY_STATE_ACTIVE || bountyData.state == BOUNTY_STATE_COMPLETED) {
+		const auto &task = bountyData.activeTask;
+		const auto claimType = bountyData.state == BOUNTY_STATE_COMPLETED ? BOUNTY_CLAIM_REWARD_CLICKED : BOUNTY_CLAIM_REWARD_NO_CLICK;
 		msg.addByte(1);
-		msg.addByte(bountyData.activeTask.taskIndex);
-		msg.add<uint16_t>(bountyData.activeTask.raceId);
-		msg.add<uint16_t>(bountyData.activeTask.requiredKills);
-		msg.add<uint32_t>(bountyData.activeTask.rewardExp);
-		msg.addByte(bountyData.activeTask.rewardBountyPoints);
-		msg.add<uint16_t>(bountyData.activeTask.currentKills);
-		msg.addByte(static_cast<uint8_t>(BOUNTY_CLAIM_REWARD_NO_CLICK));
-		msg.addByte(static_cast<uint8_t>(bountyData.activeTask.taskGrade));
-	} else if (bountyData.state == BOUNTY_STATE_COMPLETED) {
-		msg.addByte(1);
-		msg.addByte(bountyData.activeTask.taskIndex);
-		msg.add<uint16_t>(bountyData.activeTask.raceId);
-		msg.add<uint16_t>(bountyData.activeTask.requiredKills);
-		msg.add<uint32_t>(bountyData.activeTask.rewardExp);
-		msg.addByte(bountyData.activeTask.rewardBountyPoints);
-		msg.add<uint16_t>(bountyData.activeTask.currentKills);
-		msg.addByte(static_cast<uint8_t>(BOUNTY_CLAIM_REWARD_CLICKED));
-		msg.addByte(static_cast<uint8_t>(bountyData.activeTask.taskGrade));
+		writeTask(task.taskIndex, task.raceId, task.requiredKills, task.rewardExp, task.rewardBountyPoints, task.currentKills, static_cast<uint8_t>(claimType), static_cast<uint8_t>(task.taskGrade), task.isElite, task.rewardDust);
 	} else if (bountyData.state == BOUNTY_STATE_SELECTION && !bountyData.currentCreaturesList.empty()) {
 		msg.addByte(static_cast<uint8_t>(bountyData.currentCreaturesList.size()));
 		uint8_t index = 0;
 		for (const auto &creature : bountyData.currentCreaturesList) {
-			msg.addByte(index++);
-			msg.add<uint16_t>(creature.raceId);
-			msg.add<uint16_t>(creature.requiredKills);
-			msg.add<uint32_t>(creature.rewardExp);
-			msg.addByte(creature.rewardBountyPoints);
-			msg.add<uint16_t>(creature.currentKills);
-			msg.addByte(static_cast<uint8_t>(creature.claimRewardType));
-			msg.addByte(static_cast<uint8_t>(creature.taskGrade));
+			writeTask(index++, creature.raceId, creature.requiredKills, creature.rewardExp, creature.rewardBountyPoints, creature.currentKills, static_cast<uint8_t>(creature.claimRewardType), static_cast<uint8_t>(creature.taskGrade), creature.isElite, creature.rewardDust);
 		}
 	} else {
 		msg.addByte(0);
 	}
 
-	msg.addByte(bountyData.rerollTasks);
-	uint8_t rerollMode = static_cast<uint8_t>(BOUNTY_REROLL_TIMER_RUNNING);
-	if (bountyData.rerollTasks >= BOUNTY_MAX_REROLL_TASKS) {
-		rerollMode = static_cast<uint8_t>(BOUNTY_REROLL_LIMIT_REACHED);
-	} else if (bountyData.freeRerollTimeStamp <= OTSYS_TIME()) {
-		rerollMode = static_cast<uint8_t>(BOUNTY_REROLL_DAILY_CLAIMABLE);
+	if (winter) {
+		// 15.33 trailer: u8 selectedDifficulty, bool eliteEnabled
+		msg.addByte(std::min<uint8_t>(static_cast<uint8_t>(bountyData.selectedDifficulty), static_cast<uint8_t>(BOUNTY_DIFFICULTY_LAST)));
+		msg.addByte(bountyData.eliteEnabled ? 0x01 : 0x00);
+	} else {
+		// 15.30 trailer: u8 rerollTasks, u8 rerollMode, u8 selectedDifficulty
+		// Rerolls only cost tokens now and the daily claim is gone, so the claim is never reported as available
+		msg.addByte(bountyData.rerollTasks);
+		uint8_t rerollMode = static_cast<uint8_t>(BOUNTY_REROLL_TIMER_RUNNING);
+		if (bountyData.rerollTasks >= IOBountyTasks::getMaxRerollTokens()) {
+			rerollMode = static_cast<uint8_t>(BOUNTY_REROLL_LIMIT_REACHED);
+		}
+		msg.addByte(rerollMode);
+		msg.addByte(static_cast<uint8_t>(bountyData.selectedDifficulty));
 	}
-	msg.addByte(rerollMode);
-	msg.addByte(static_cast<uint8_t>(bountyData.selectedDifficulty));
 
 	for (uint8_t i = 0; i < TALISMAN_PATH_COUNT; ++i) {
 		const auto &tier = bountyData.talismanTiers[i];
@@ -8379,7 +8520,7 @@ void ProtocolGame::sendRestingStatus(uint8_t protection) {
 
 	NetworkMessage msg;
 	msg.addByte(0xA9);
-	msg.addByte(protection); // 1 / 0
+	msg.addByte(protection ? 0x01 : 0x00); // in resting area
 
 	if (isWinter2026()) {
 		// 15.40: only the bool is left. The resting area bonuses no longer depend on the reward
@@ -8396,32 +8537,13 @@ void ProtocolGame::sendRestingStatus(uint8_t protection) {
 		dailyStreak = static_cast<uint8_t>(dailyRewardKV->getNumber());
 	}
 
-	msg.addByte(dailyStreak < 2 ? 0 : 1);
-	if (dailyStreak < 2) {
-		msg.addString("Resting Area (no active bonus)");
+	// 15.30: bool hasBonus + text. The bonuses no longer depend on the reward streak (Winter Update 2026):
+	// every account regenerates hit points and mana, Premium accounts twice as fast and also stamina and soul.
+	msg.addByte(0x01);
+	if (player->isPremium()) {
+		msg.addString("Active Resting Area Bonuses: \nDouble Hit Points Regeneration,\nDouble Mana Points Regeneration,\nStamina Points Regeneration,\nSoul Points Regeneration.");
 	} else {
-		std::ostringstream ss;
-		ss << "Active Resting Area Bonuses: ";
-		if (dailyStreak < DAILY_REWARD_DOUBLE_HP_REGENERATION) {
-			ss << "\nHit Points Regeneration";
-		} else {
-			ss << "\nDouble Hit Points Regeneration";
-		}
-		if (dailyStreak >= DAILY_REWARD_MP_REGENERATION) {
-			if (dailyStreak < DAILY_REWARD_DOUBLE_MP_REGENERATION) {
-				ss << ",\nMana Points Regeneration";
-			} else {
-				ss << ",\nDouble Mana Points Regeneration";
-			}
-		}
-		if (dailyStreak >= DAILY_REWARD_STAMINA_REGENERATION) {
-			ss << ",\nStamina Points Regeneration";
-		}
-		if (dailyStreak >= DAILY_REWARD_SOUL_REGENERATION) {
-			ss << ",\nSoul Points Regeneration";
-		}
-		ss << ".";
-		msg.addString(ss.str());
+		msg.addString("Active Resting Area Bonuses: \nHit Points Regeneration,\nMana Points Regeneration.");
 	}
 	writeToOutputBuffer(msg);
 }
@@ -9950,10 +10072,11 @@ void ProtocolGame::AddPlayerStats(NetworkMessage &msg) {
 		// Why the first fix did not help: at 65 bytes the client is 2 short and at 61 it is 6 short,
 		// and in BOTH cases the byte it then reads as the next opcode happens to be 0x00 -- so the
 		// crash dump looks identical either way and cannot tell the two apart on its own.
-		msg.add<uint16_t>(0); // daily-reward XP boost percent (not tracked here; 0 = no active boost)
-		msg.add<uint16_t>(getDailyXpBoostTime(player)); // remaining daily-reward XP boost time
+		msg.add<uint16_t>(player->getDailyXpBoostPercent()); // percent, 0 while paused
+		msg.add<uint16_t>(player->getDailyXpBoostTime()); // remaining SECONDS (not minutes)
 		msg.add<uint16_t>(0); // Anniversary Calendar XP bonus percent (no calendar on this server)
 	}
+
 }
 
 void ProtocolGame::AddPlayerSkills(NetworkMessage &msg) {
@@ -10287,6 +10410,185 @@ void ProtocolGame::sendMessageDialog(const std::string &message) {
 	msg.addByte(0xED);
 	msg.addByte(0x14); // Unknown type
 	msg.addString(message);
+	writeToOutputBuffer(msg);
+}
+
+void ProtocolGame::parseOpenDailyReward(NetworkMessage &) {
+	if (!player) {
+		return;
+	}
+	g_dailyRewards().playerOpenRewardWall(player);
+}
+
+void ProtocolGame::parseOpenDailyRewardHistory(NetworkMessage &) {
+	if (!player) {
+		return;
+	}
+	g_dailyRewards().playerOpenRewardHistory(player);
+}
+
+void ProtocolGame::parseSelectDailyReward(NetworkMessage &msg) {
+	if (!player) {
+		return;
+	}
+	g_dailyRewards().playerSelectReward(player, msg);
+}
+
+void ProtocolGame::sendDailyRewardBasic() {
+	if (oldProtocol || !player) {
+		return;
+	}
+
+	const bool winter = isWinter2026();
+
+	NetworkMessage msg;
+	msg.addByte(0xE4);
+	msg.addByte(DailyRewards::REWARD_COUNT);
+	for (uint8_t currentDay = 1; currentDay <= DailyRewards::REWARD_COUNT; ++currentDay) {
+		writeDailyRewardDay(msg, currentDay, DAILY_REWARD_STATUS_FREE, winter);
+		writeDailyRewardDay(msg, currentDay, DAILY_REWARD_STATUS_PREMIUM, winter);
+	}
+
+	if (winter) {
+		// 15.33: u8 n, n x u32 percent - the streak bonus per streak day (chance for double weapon
+		// proficiency experience: 1% per day up to 7%). No trailing byte.
+		msg.addByte(DailyRewards::MAX_STREAK_BONUS_CHANCE);
+		for (uint8_t day = 1; day <= DailyRewards::MAX_STREAK_BONUS_CHANCE; ++day) {
+			msg.add<uint32_t>(day);
+		}
+		writeToOutputBuffer(msg);
+		return;
+	}
+
+	// 15.30: u8 n, n x { string text, u8 day } - resting area bonus texts, then one byte.
+	// The count is the number of entries really written, so a text missing in the XML cannot desync.
+	constexpr uint8_t maxBonus = 7;
+	const auto &strikeBonuses = g_dailyRewards().getStrikeBonuses();
+	uint8_t bonusCount = 0;
+	for (uint8_t day = 2; day <= maxBonus; ++day) {
+		if (strikeBonuses.contains(day)) {
+			++bonusCount;
+		}
+	}
+
+	msg.addByte(bonusCount);
+	for (uint8_t day = 2; day <= maxBonus; ++day) {
+		if (const auto bonusIt = strikeBonuses.find(day); bonusIt != strikeBonuses.end()) {
+			msg.addString(bonusIt->second.text);
+			msg.addByte(day);
+		}
+	}
+	msg.addByte(1);
+	writeToOutputBuffer(msg);
+}
+
+void ProtocolGame::sendOpenRewardWall(uint8_t shrine, uint8_t dayStreak, uint16_t jokerTokens, uint16_t streakLevel, uint32_t nextRewardTime, bool rewardTaken, bool testMode) {
+	if (oldProtocol || !player) {
+		return;
+	}
+
+	const uint32_t now = static_cast<uint32_t>(std::time(nullptr));
+	const bool collected = rewardTaken || nextRewardTime > now || (player && player->getDailyReward() == DAILY_REWARD_COLLECTED);
+
+	NetworkMessage msg;
+	msg.addByte(0xE2);
+	msg.addByte(shrine);
+	if (testMode || !collected) {
+		msg.add<uint32_t>(0);
+	} else {
+		msg.add<uint32_t>(nextRewardTime);
+	}
+	msg.addByte(dayStreak);
+	if (collected) {
+		msg.addByte(1);
+		msg.addString("Sorry, you have already taken your daily reward or you are unable to collect it.");
+		if (jokerTokens > 0) {
+			msg.addByte(1);
+			msg.add<uint16_t>(jokerTokens);
+		} else {
+			msg.addByte(0);
+		}
+	} else {
+		msg.addByte(0);
+		msg.addByte(2);
+		uint32_t availableAt = nextRewardTime;
+		if (availableAt <= 0) {
+			availableAt = static_cast<uint32_t>(g_dailyRewards().getLastServerSave() + g_dailyRewards().getServerTimeThreshold());
+		}
+		msg.add<uint32_t>(availableAt);
+		msg.add<uint16_t>(jokerTokens);
+	}
+	msg.add<uint16_t>(streakLevel);
+	writeToOutputBuffer(msg);
+}
+
+void ProtocolGame::sendDailyRewardCollectionState(uint8_t state) {
+	if (oldProtocol || !player) {
+		return;
+	}
+
+	NetworkMessage msg;
+	msg.addByte(0xDE);
+	msg.addByte(state);
+	writeToOutputBuffer(msg);
+}
+
+void ProtocolGame::sendDailyRewardHistory(uint32_t playerGuid) {
+	if (oldProtocol || !player) {
+		return;
+	}
+
+	struct HistoryEntry {
+		std::string description;
+		uint32_t timestamp = 0;
+		uint16_t daystreak = 0;
+	};
+
+	std::vector<HistoryEntry> entries;
+	const auto query = fmt::format(
+		"SELECT * FROM `daily_reward_history` WHERE `player_id` = {} ORDER BY `timestamp` DESC LIMIT 15",
+		playerGuid
+	);
+	if (const auto &result = Database::getInstance().storeQuery(query)) {
+		do {
+			entries.push_back({
+				.description = result->getString("description"),
+				.timestamp = result->getNumber<uint32_t>("timestamp"),
+				.daystreak = result->getNumber<uint16_t>("daystreak"),
+			});
+		} while (result->next());
+	}
+
+	if (entries.empty()) {
+		sendMessageDialog("You don't have any entries yet.");
+		return;
+	}
+
+	NetworkMessage msg;
+	msg.addByte(0xE5);
+	msg.addByte(static_cast<uint8_t>(entries.size()));
+	for (const auto &entry : entries) {
+		msg.add<uint32_t>(entry.timestamp);
+		msg.addByte(0);
+		msg.addString(entry.description);
+		msg.add<uint16_t>(entry.daystreak + 1);
+	}
+	writeToOutputBuffer(msg);
+}
+
+void ProtocolGame::sendDailyRewardCollectionResource(uint8_t resourceType, uint64_t value) {
+	if (oldProtocol || !player) {
+		return;
+	}
+
+	NetworkMessage msg;
+	msg.addByte(0xEE);
+	msg.addByte(resourceType);
+	if (isResourceBalanceU32(resourceType)) {
+		msg.add<uint32_t>(static_cast<uint32_t>(std::min<uint64_t>(value, std::numeric_limits<uint32_t>::max())));
+	} else {
+		msg.add<uint64_t>(value);
+	}
 	writeToOutputBuffer(msg);
 }
 
@@ -10791,6 +11093,17 @@ void ProtocolGame::sendOpenStash() {
 
 void ProtocolGame::parseStashWithdraw(NetworkMessage &msg) {
 	if (oldProtocol) {
+		return;
+	}
+
+	auto action = static_cast<Stash_Actions_t>(msg.getByte());
+	if (action == STASH_ACTION_REOPEN && isWinter2026()) {
+		// 15.33: "28 04", no body. The client closed a window it had opened from the stash and wants the
+		// stash back (S2C 0x29). It follows another UI action, so it is not subject to the exhaust, and it
+		// gets no reply at all when the stash is not available.
+		if (player->isStashMenuAvailable()) {
+			sendOpenStash();
+		}
 		return;
 	}
 
