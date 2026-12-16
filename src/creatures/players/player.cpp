@@ -4873,6 +4873,22 @@ uint8_t Player::getDailyReward() const {
 	return isDailyReward;
 }
 
+uint32_t Player::getCollectionTokens() const {
+	return std::max<int32_t>(0, getStorageValue(g_dailyRewards().getStorages().collectionTokens));
+}
+
+void Player::setCollectionTokens(uint32_t value) {
+	addStorageValue(g_dailyRewards().getStorages().collectionTokens, static_cast<int32_t>(value));
+}
+
+uint32_t Player::getJokerTokens() const {
+	return std::max<int32_t>(0, getStorageValue(g_dailyRewards().getStorages().jokerTokens));
+}
+
+void Player::setJokerTokens(uint32_t value) {
+	addStorageValue(g_dailyRewards().getStorages().jokerTokens, static_cast<int32_t>(value));
+}
+
 void Player::removeList() {
 	g_game().removePlayer(static_self_cast<Player>());
 
@@ -6863,6 +6879,8 @@ void Player::onPlacedCreature() {
 	if (!g_creatureEvents().playerLogin(static_self_cast<Player>())) {
 		removePlayer(true);
 	}
+
+	g_dailyRewards().initPlayer(static_self_cast<Player>());
 
 	this->onChangeZone(this->getZoneType());
 
@@ -12313,6 +12331,7 @@ void Player::onRemoveCreature(const std::shared_ptr<Creature> &creature, bool is
 	if (const auto &player = getPlayer(); player == creature) {
 		if (isLogout) {
 			onDeEquipInventory();
+			g_dailyRewards().stopPlayerBonuses(player->getID());
 
 			if (m_party) {
 				m_party->leaveParty(player, true);
@@ -13705,6 +13724,7 @@ void Player::tryProcWeaponProficiencyHomingMissile(const std::shared_ptr<Creatur
 
 void Player::addWeaponProficiencyExperience(const std::shared_ptr<MonsterType> &mType, const ForgeClassifications_t classification, const bool bossSoulpit) {
 	uint32_t addProficiencyExperience = 0;
+	const auto weaponProficiencyRate = std::max(0.0f, g_configManager().getFloat(RATE_WEAPON_PROFICIENCY));
 	if (bossSoulpit) {
 		addProficiencyExperience = 1500;
 	} else {
@@ -13762,6 +13782,12 @@ void Player::addWeaponProficiencyExperience(const std::shared_ptr<MonsterType> &
 			}
 		}
 	}
+
+	// Server rate (config rateWeaponProficiency, default 1.0 = no change). Applied, as upstream does, after
+	// the base award of every source -- bestiary, bosstiary, boss soulpit and the forge multiplier -- and
+	// before the daily reward streak bonus. The base values above are this fork's own (2026-03-31
+	// "slight buff to proficiency"), not upstream's; the rate multiplies those.
+	addProficiencyExperience = static_cast<uint32_t>(std::round(addProficiencyExperience * weaponProficiencyRate));
 
 	// Daily reward streak bonus: every streak day adds one percentage point of chance (up to 7)
 	// to gain +100% weapon proficiency experience
