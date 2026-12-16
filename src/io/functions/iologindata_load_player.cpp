@@ -1060,6 +1060,7 @@ void IOLoginDataLoad::loadPlayerInitializeSystem(const std::shared_ptr<Player> &
 	player->wheel()->loadKVModGrades();
 	player->wheel()->loadKVScrolls();
 	player->wheel()->loadKVHuntingTaskShopExtraPoints();
+	player->wheel()->loadKVEliteBountyShopExtraPoints();
 	player->wheel()->initializePlayerData();
 	// Mark wheel data as fully loaded for this Player instance. The unconditional
 	// wheel KV/DB saves on savePlayer are guarded on this flag so a save firing
