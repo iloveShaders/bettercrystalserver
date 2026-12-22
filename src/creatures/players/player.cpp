@@ -3485,7 +3485,8 @@ uint16_t Player::getGrindingXpBoost() const {
 }
 
 uint16_t Player::getDisplayGrindingXpBoost() const {
-	return std::clamp<uint16_t>(grindingXpBoost * (baseXpGain / 100), 0, std::numeric_limits<uint16_t>::max());
+	// Flat percentage points on top of the base XP gain rate (Player:onGainExperience adds it that way)
+	return grindingXpBoost;
 }
 
 void Player::setGrindingXpBoost(uint16_t value) {
@@ -3497,7 +3498,8 @@ uint16_t Player::getXpBoostPercent() const {
 }
 
 uint16_t Player::getDisplayXpBoostPercent() const {
-	return std::clamp<uint16_t>(xpBoostPercent * (baseXpGain / 100), 0, std::numeric_limits<uint16_t>::max());
+	// Flat percentage points on top of the base XP gain rate (Player:onGainExperience adds it that way)
+	return xpBoostPercent;
 }
 
 uint16_t Player::getPreyXpBonusPercent() const {
