@@ -2482,6 +2482,21 @@ void Player::sendClientCheck() const {
 	}
 }
 
+bool Player::turnTowardsRefusedStep(Direction dir, ReturnValue result) {
+	if (!turnTowardsMoveDirection || (result != RETURNVALUE_NOTPOSSIBLE && result != RETURNVALUE_NOTENOUGHROOM)) {
+		return false;
+	}
+	if (dir == DIRECTION_NORTHEAST || dir == DIRECTION_SOUTHEAST) {
+		dir = DIRECTION_EAST;
+	} else if (dir == DIRECTION_SOUTHWEST || dir == DIRECTION_NORTHWEST) {
+		dir = DIRECTION_WEST;
+	}
+	if (getDirection() == dir) {
+		return false;
+	}
+	return g_game().internalCreatureTurn(getPlayer(), dir);
+}
+
 void Player::sendGameNews() const {
 	if (client) {
 		client->sendGameNews();
@@ -3146,6 +3161,17 @@ void Player::onChangeZone(ZoneType_t zone) {
 			g_game().internalCreatureChangeOutfit(getPlayer(), defaultOutfit);
 			wasMounted = true;
 		}
+		if (!isPzLocked()) {
+			removeCondition(CONDITION_INFIGHT);
+		}
+		removeCondition(CONDITION_POISON);
+		removeCondition(CONDITION_FIRE);
+		removeCondition(CONDITION_ENERGY);
+		removeCondition(CONDITION_FREEZING);
+		removeCondition(CONDITION_DAZZLED);
+		removeCondition(CONDITION_CURSED);
+		removeCondition(CONDITION_BLEEDING);
+		removeCondition(CONDITION_DROWN);
 	} else {
 		int32_t ticks = g_configManager().getNumber(STAIRHOP_DELAY);
 		if (ticks > 0) {

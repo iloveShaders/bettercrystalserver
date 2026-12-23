@@ -236,6 +236,10 @@ private:
 	void parsePartyAnalyzerAction(NetworkMessage &msg) const;
 	void parseLeaderFinderWindow(NetworkMessage &msg);
 	void parseMemberFinderWindow(NetworkMessage &msg);
+	void parseSetClientOptions(NetworkMessage &msg);
+	void parseGetGuildMessage();
+	void parseEditGuildMessage(NetworkMessage &msg);
+	void parseGetTextForReport(NetworkMessage &msg);
 	void parseSendBuyCharmRune(NetworkMessage &msg);
 	void parseBestiarysendMonsterData(NetworkMessage &msg);
 	void parseCyclopediaMonsterTracker(NetworkMessage &msg);
@@ -443,6 +447,8 @@ private:
 	void sendSpellDataModification(const std::vector<std::tuple<uint16_t, uint8_t, uint32_t>> &entries);
 	/// CIP GemAtelierGemRevealed (S 0xC5): u16 gem index (position in the revealed-gem list).
 	void sendGemAtelierGemRevealed(uint16_t gemIndex);
+	void sendEditGuildMessage(const std::string &message);
+	void sendTextForReport(uint32_t textId, const std::string &text, const std::string &author);
 	// 15.40: Elite Bounty Points balance (S2C 0xEE, resource 0x5A, u32)
 	void sendEliteBountyPoints();
 	// 15.40: S2C 0xC5 type 1 - the mods of a gem with the rolled one in place (reshape attempt)
