@@ -88,6 +88,8 @@ bool ConfigManager::load() {
 	loadBoolConfig(L, AIMBOT_HOTKEY_ENABLED, "hotkeyAimbotEnabled", true);
 	loadBoolConfig(L, ALLOW_CHANGEOUTFIT, "allowChangeOutfit", true);
 	loadBoolConfig(L, ALLOW_RELOAD, "allowReload", false);
+	loadBoolConfig(L, AREA_AMBIENCE_ENABLE, "areaAmbienceEnable", true);
+	loadBoolConfig(L, AREA_MUSIC_ENABLE, "areaMusicEnable", true);
 	loadBoolConfig(L, AUTOBANK, "autoBank", false);
 	loadBoolConfig(L, AUTOLOOT, "autoLoot", false);
 	loadBoolConfig(L, BOOSTED_BOSS_SLOT, "boostedBossSlot", true);
@@ -273,6 +275,8 @@ bool ConfigManager::load() {
 
 	loadIntConfig(L, ACTIONS_DELAY_INTERVAL, "timeBetweenActions", 200);
 	loadIntConfig(L, ADVENTURERSBLESSING_LEVEL, "adventurersBlessingLevel", 21);
+	loadIntConfig(L, AREA_MUSIC_COOLDOWN_MAX_SEC, "areaMusicCooldownMaxSec", 1200);
+	loadIntConfig(L, AREA_MUSIC_COOLDOWN_MIN_SEC, "areaMusicCooldownMinSec", 600);
 	loadIntConfig(L, BESTIARY_KILL_MULTIPLIER, "bestiaryKillMultiplier", 1);
 	loadIntConfig(L, BLACK_SKULL_DURATION, "blackSkullDuration", 45);
 	loadIntConfig(L, BOOSTED_BOSS_KILL_BONUS, "boostedBossKillBonus", 3);
