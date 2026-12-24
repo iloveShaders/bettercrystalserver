@@ -443,6 +443,8 @@ private:
 	void sendNpcDialogOptions(const NpcDialogOptions &dialogOptions);
 	void sendClientCheck();
 	void sendGameNews();
+	/// CIP HirelingNameChange (S 0xDB). Zeros open a store-style name prompt.
+	void sendHirelingNameChange(uint32_t creatureId = 0, uint32_t objectId = 0);
 	/// CIP SpellDataModification (S 0x60): u16 count + count×(u16 spellId, u8 mod, u32 value).
 	void sendSpellDataModification(const std::vector<std::tuple<uint16_t, uint8_t, uint32_t>> &entries);
 	/// CIP GemAtelierGemRevealed (S 0xC5): u16 gem index (position in the revealed-gem list).

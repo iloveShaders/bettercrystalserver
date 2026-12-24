@@ -6615,6 +6615,21 @@ void ProtocolGame::sendClientCheck() {
 	writeToOutputBuffer(msg);
 }
 
+void ProtocolGame::sendHirelingNameChange(uint32_t creatureId, uint32_t objectId) {
+	if (!player || oldProtocol) {
+		return;
+	}
+
+	// CIP HirelingNameChange (S 0xDB): u32, u32 (15.40 client: GameserverMessageHirelingNameChange, two uint32).
+	// Zeros open the name prompt only; the client answers with SetHirelingName (C 0xEC: string name, u32, u32),
+	// handled in data/modules/scripts/gamestore/init.lua.
+	NetworkMessage out;
+	out.addByte(0xDB);
+	out.add<uint32_t>(creatureId);
+	out.add<uint32_t>(objectId);
+	writeToOutputBuffer(out);
+}
+
 void ProtocolGame::sendSpellDataModification(const std::vector<std::tuple<uint16_t, uint8_t, uint32_t>> &entries) {
 	if (!player || oldProtocol) {
 		return;
