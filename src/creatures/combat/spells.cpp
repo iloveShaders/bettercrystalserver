@@ -1286,27 +1286,44 @@ bool InstantSpell::playerCastInstant(const std::shared_ptr<Player> &player, std:
 		}
 		// Vocation Adjustment 15.25: crossHairTarget spells cast at the clicked tile (cursor/crosshair).
 		// The client sends the aimed tile in the say packet tail; parseSay forwards it here as `to`.
-		else if (needPosition && to.x != 0) {
-			// The aimed tile comes from the client, and playerInstantSpellCheck() below only
-			// tests the floor and whether the tile blocks — it has no range or line-of-sight
-			// check. Without this a modified client casts a crosshair spell at any position on
-			// the floor, through walls. Mirrors canThrowSpell(); a different floor is rejected below.
-			const Position &playerPos = player->getPosition();
-			if (to.z == playerPos.z) {
-				const int32_t rangeX = range == -1 ? MAP_MAX_CLIENT_VIEW_PORT_X : range;
-				const int32_t rangeY = range == -1 ? MAP_MAX_CLIENT_VIEW_PORT_Y : range;
-				if (!g_game().canThrowObjectTo(playerPos, to, SightLine_NoCheck, rangeX, rangeY)) {
-					player->sendCancelMessage(RETURNVALUE_TOOFARAWAY);
-					g_game().addMagicEffect(playerPos, CONST_ME_POFF);
-					return false;
-				}
-				if (checkLineOfSight && !g_game().canThrowObjectTo(playerPos, to, SightLine_CheckSightLineAndFloor, rangeX, rangeY)) {
-					player->sendCancelMessage(RETURNVALUE_CANNOTTHROW);
-					g_game().addMagicEffect(playerPos, CONST_ME_POFF);
-					return false;
+		else if (needPosition) {
+			// 15.33+: an action button set to "cast at target" sends aim mode 3 with no tile (parseSay
+			// clears the aim position for modes 0 and 3), so `to` arrived empty and the spell fell through
+			// to the caster's own tile. Aim mode 3 now lands on the attacked creature, the same way the
+			// needDirection branch above resolves it. With no living target the old fallback is kept.
+			Position aimPos = to;
+			if (player->isWinter2026() && player->getSpellAimMode() == 3) {
+				const std::shared_ptr<Creature> &target = player->getAttackedCreature();
+				if (target && !target->isRemoved() && target->getHealth() > 0) {
+					aimPos = target->getPosition();
 				}
 			}
-			var.pos = to;
+
+			if (aimPos.x != 0) {
+				// The aimed tile comes from the client, and playerInstantSpellCheck() below only
+				// tests the floor and whether the tile blocks — it has no range or line-of-sight
+				// check. Without this a modified client casts a crosshair spell at any position on
+				// the floor, through walls. Mirrors canThrowSpell(); a different floor is rejected below.
+				// Applies to the target's tile too, so cast-at-target obeys the spell's range and walls.
+				const Position &playerPos = player->getPosition();
+				if (aimPos.z == playerPos.z) {
+					const int32_t rangeX = range == -1 ? MAP_MAX_CLIENT_VIEW_PORT_X : range;
+					const int32_t rangeY = range == -1 ? MAP_MAX_CLIENT_VIEW_PORT_Y : range;
+					if (!g_game().canThrowObjectTo(playerPos, aimPos, SightLine_NoCheck, rangeX, rangeY)) {
+						player->sendCancelMessage(RETURNVALUE_TOOFARAWAY);
+						g_game().addMagicEffect(playerPos, CONST_ME_POFF);
+						return false;
+					}
+					if (checkLineOfSight && !g_game().canThrowObjectTo(playerPos, aimPos, SightLine_CheckSightLineAndFloor, rangeX, rangeY)) {
+						player->sendCancelMessage(RETURNVALUE_CANNOTTHROW);
+						g_game().addMagicEffect(playerPos, CONST_ME_POFF);
+						return false;
+					}
+				}
+				var.pos = aimPos;
+			} else {
+				var.pos = player->getPosition();
+			}
 		} else {
 			var.pos = player->getPosition();
 		}
