@@ -19,6 +19,7 @@
 #include "creatures/players/proficiencies/proficiencies_definitions.hpp"
 
 #include "config/configmanager.hpp"
+#include "creatures/creatures_definitions.hpp"
 #include "creatures/players/player.hpp"
 #include "lib/di/container.hpp"
 #include "utils/pugicast.hpp"
@@ -28,6 +29,28 @@
 #include <nlohmann/json.hpp>
 
 using json = nlohmann::json;
+
+namespace {
+	// proficiencies.json "BestiaryId" and the SHAPE catalogue (index - 250) both carry the CLIENT's creature-class id.
+	// The client's only id -> name table (15.40 client.exe, built at 0x140f1c252) is 1 Amphibic .. 7 Elemental, 8 Fey,
+	// 9 Giant, 10 Human, 11 Humanoid, 12 Lycanthrope, 13 Magical, 14 Mammal, 15 Plant, 16 Reptile, 17 Slime, 18 Undead,
+	// 19 Vermin, 20 Extra Dimensional, 21 Inkborn. BestiaryType_t puts Extra Dimensional at 8, so client 8-19 sit one
+	// below the engine value and client 20 is BESTY_RACE_EXTRA_DIMENSIONAL. Everything downstream
+	// (bestiaryRacePercentDamageGain and the combat lookup by MonsterType bestiaryRace) is keyed by BestiaryType_t, so
+	// translate once here. bestiaryId is never written back to the client. Upstream issue zimbadev/crystalserver#1214.
+	uint8_t clientBestiaryClassToRace(uint8_t clientId) {
+		if (clientId == 20) {
+			return BESTY_RACE_EXTRA_DIMENSIONAL;
+		}
+		if (clientId >= 8 && clientId <= 19) {
+			return static_cast<uint8_t>(clientId + 1);
+		}
+		if (clientId >= BESTY_RACE_FIRST && clientId <= BESTY_RACE_LAST) {
+			return clientId;
+		}
+		return BESTY_RACE_NONE;
+	}
+}
 
 Proficiencies &Proficiencies::getInstance() {
 	return inject<Proficiencies>();
@@ -90,7 +113,11 @@ bool Proficiencies::loadFromJson(bool /* reloading */) {
 				}
 
 				if (perkJson.contains("BestiaryId")) {
-					perk.bestiaryId = perkJson.at("BestiaryId").get<uint8_t>();
+					const auto clientBestiaryId = perkJson.at("BestiaryId").get<uint8_t>();
+					perk.bestiaryId = clientBestiaryClassToRace(clientBestiaryId);
+					if (perk.bestiaryId == BESTY_RACE_NONE) {
+						g_logger().warn("[Proficiencies] proficiencyId {} level {} perk {}: unknown BestiaryId {}, perk ignored", proficiencyId, levelIndex, positionSlot, clientBestiaryId);
+					}
 				}
 
 				// if (perkJson.contains("BestiaryName")) {
@@ -307,9 +334,10 @@ WeaponProficiencyShapeEntry Proficiencies::decodeShapeIndex(uint16_t index) {
 		return entry;
 	}
 
-	// 251-271: bestiary damage against one creature class.
+	// 251-271: bestiary damage against one creature class. index - 250 is the CLIENT class id, see
+	// clientBestiaryClassToRace().
 	if (index >= 251 && index <= 271) {
-		entry.bestiaryId = static_cast<uint8_t>(index - 250);
+		entry.bestiaryId = clientBestiaryClassToRace(static_cast<uint8_t>(index - 250));
 		setCurve(PROFICIENCY_PERK_BESTIARY_DAMAGE, 0.005f, 0.002f); // 0.5% -> 2.5%
 		return entry;
 	}

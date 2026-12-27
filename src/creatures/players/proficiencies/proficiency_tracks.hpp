@@ -15,7 +15,8 @@
 //
 // DO NOT hand-edit the item table below -- it is generated from the client's own
 // assets/appearances-*.dat (flags.61 = proficiency id, flags.64 = weapon type, flags.62 =
-// vocation restriction). Regenerate it whenever the client is updated.
+// vocation restriction). Regenerate it whenever the client is updated. Last regenerated from the 15.40
+// client's appearances: same rule reproduces all 666 15.30 entries, the only addition is 55433 rat claws.
 
 enum class ProficiencyTrack : uint8_t {
 	Standard = 0, // most weapons
@@ -35,7 +36,7 @@ inline constexpr std::array<std::array<uint32_t, 10>, 3> PROFICIENCY_XP_THRESHOL
 // itemId -> ProficiencyTrack, sorted by itemId. Covers every item the client ships a proficiency
 // flag for. An id that is absent falls back to Crossbow, the LOWEST thresholds, so a server item
 // the client has no proficiency flag for can never be refused a perk it would legitimately offer.
-inline constexpr std::array<std::pair<uint16_t, uint8_t>, 666> PROFICIENCY_ITEM_TRACKS = { {
+inline constexpr std::array<std::pair<uint16_t, uint8_t>, 667> PROFICIENCY_ITEM_TRACKS = { {
 	{ 860, 0 },
 	{ 1781, 0 },
 	{ 2992, 0 },
@@ -702,6 +703,7 @@ inline constexpr std::array<std::pair<uint16_t, uint8_t>, 666> PROFICIENCY_ITEM_
 	{ 53227, 2 },
 	{ 53228, 2 },
 	{ 53855, 0 },
+	{ 55433, 0 },
 } };
 
 inline ProficiencyTrack getProficiencyTrackForItem(uint16_t itemId) {

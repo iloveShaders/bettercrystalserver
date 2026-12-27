@@ -14340,6 +14340,25 @@ void Player::applyEquippedWeaponProficiency(const uint16_t itemId) {
 	const uint8_t reachedLevel = getUnlockedProficiencyLevel(playerProficiencyData.experience, proficiencyData->maxProficiencyLevel, getProficiencyTrackForItem(itemId));
 	const uint8_t unlockedLevels = reachedLevel > proficiencyData->maxProficiencyLevel ? proficiencyData->maxProficiencyLevel : reachedLevel;
 
+	// Shared by the tree loop (15.40 tree 499 carries Type 33 as a tree perk) and the shape loop below.
+	const auto highestCombatSkill = [this]() {
+		// "Highest combat skill" = the best of fist, club, sword, axe, distance and magic level.
+		// Magic level must NOT go through getSkillLevel(): SKILL_MAGLEVEL is 13 while varSkills is sized
+		// SKILL_LAST + 1 (13 entries, valid 0-12), so getSkillLevel(SKILL_MAGLEVEL) reads one past the end of
+		// the array before it reaches its own SKILL_MAGLEVEL branch. combat.cpp already special-cases this the
+		// same way when it reads these maps back.
+		skills_t best = SKILL_FIST;
+		uint32_t bestLevel = 0;
+		for (const skills_t skill : { SKILL_FIST, SKILL_CLUB, SKILL_SWORD, SKILL_AXE, SKILL_DISTANCE, SKILL_MAGLEVEL }) {
+			const uint32_t level = (skill == SKILL_MAGLEVEL) ? getMagicLevel() : getSkillLevel(skill);
+			if (level > bestLevel) {
+				bestLevel = level;
+				best = skill;
+			}
+		}
+		return best;
+	};
+
 	for (const auto &lvl : proficiencyData->proficiencyDataLevel) {
 		if (lvl.proficiencyLevel > unlockedLevels) {
 			continue;
@@ -14620,6 +14639,20 @@ void Player::applyEquippedWeaponProficiency(const uint16_t itemId) {
 					}
 					break;
 				}
+				// Types 33-35 used to come only from shaped slots, so this loop had no case and dropped them silently.
+				// 15.40 tree 499 (rat claws) has Type 33 as a tree perk. Same maps and same skill choice as the shape loop.
+				case PROFICIENCY_PERK_HIGHEST_COMBAT_SKILL_PERCENTAGE_AS_EXTRA_DAMAGE_FOR_AUTOATTACK: {
+					equippedWeaponProficiency.skillPercentageAsExtraDamageForAutoAttack[highestCombatSkill()] += perk.perkValue;
+					break;
+				}
+				case PROFICIENCY_PERK_HIGHEST_COMBAT_SKILL_PERCENTAGE_AS_EXTRA_DAMAGE_FOR_SPELLS: {
+					equippedWeaponProficiency.skillPercentageAsExtraDamageForSpells[highestCombatSkill()] += perk.perkValue;
+					break;
+				}
+				case PROFICIENCY_PERK_HIGHEST_COMBAT_SKILL_PERCENTAGE_AS_EXTRA_HEALING_FOR_SPELLS: {
+					equippedWeaponProficiency.skillPercentageAsExtraHealingForSpells[highestCombatSkill()] += perk.perkValue;
+					break;
+				}
 			}
 		}
 	}
@@ -14630,23 +14663,6 @@ void Player::applyEquippedWeaponProficiency(const uint16_t itemId) {
 	// decode exactly like the client (Proficiencies::decodeShapeIndex mirrors its index decoder and rank curves), so
 	// the bonus the player reads in the Shape dialog is the bonus the server applies.
 	sanitizeWeaponProficiencyShapes(itemId);
-	const auto highestCombatSkill = [this]() {
-		// "Highest combat skill" = the best of fist, club, sword, axe, distance and magic level.
-		// Magic level must NOT go through getSkillLevel(): SKILL_MAGLEVEL is 13 while varSkills is sized
-		// SKILL_LAST + 1 (13 entries, valid 0-12), so getSkillLevel(SKILL_MAGLEVEL) reads one past the end of
-		// the array before it reaches its own SKILL_MAGLEVEL branch. combat.cpp already special-cases this the
-		// same way when it reads these maps back.
-		skills_t best = SKILL_FIST;
-		uint32_t bestLevel = 0;
-		for (const skills_t skill : { SKILL_FIST, SKILL_CLUB, SKILL_SWORD, SKILL_AXE, SKILL_DISTANCE, SKILL_MAGLEVEL }) {
-			const uint32_t level = (skill == SKILL_MAGLEVEL) ? getMagicLevel() : getSkillLevel(skill);
-			if (level > bestLevel) {
-				bestLevel = level;
-				best = skill;
-			}
-		}
-		return best;
-	};
 	for (const auto &modSlot : playerProficiencyData.modifiedSlots) {
 		// Shaped slots were applied unconditionally, never checked against the tree or the unlocked
 		// level -- that is what made modifyWeaponProficiencySlot()'s missing validation actually pay
