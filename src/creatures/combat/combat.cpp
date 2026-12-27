@@ -1403,7 +1403,11 @@ void Combat::addDistanceEffect(const std::shared_ptr<Creature> &caster, const Po
 	}
 }
 
-void Combat::doChainEffect(const Position &origin, const Position &dest, uint8_t effect) {
+// The caster MUST be passed to addMagicEffect. Without an actor Game::addMagicEffect sends
+// SourceEffect_t::GLOBAL, and the client's effect opacity options (ownEffectsOpacity,
+// otherPlayersEffectsOpacity, monsterEffectsOpacity) only act on OWN / OTHERS / CREATURES,
+// so every chain hop -- spell chains and the weapon chain alike -- ignored them.
+void Combat::doChainEffect(const Position &origin, const Position &dest, uint8_t effect, const std::shared_ptr<Creature> &caster) {
 	if (effect > 0) {
 		std::vector<Direction> dirList;
 
@@ -1415,10 +1419,10 @@ void Combat::doChainEffect(const Position &origin, const Position &dest, uint8_t
 		if (g_game().map.getPathMatching(origin, dirList, FrozenPathingConditionCall(dest), fpp)) {
 			for (const auto &dir : dirList) {
 				pos = getNextPosition(dir, pos);
-				g_game().addMagicEffect(pos, effect);
+				g_game().addMagicEffect(pos, effect, caster);
 			}
 		}
-		g_game().addMagicEffect(dest, effect);
+		g_game().addMagicEffect(dest, effect, caster);
 	}
 }
 
@@ -1574,7 +1578,7 @@ bool Combat::doCombatChain(const std::shared_ptr<Creature> &caster, const std::s
 						}
 
 						if (combat->params.chainEffect != CONST_ME_NONE) {
-							Combat::doChainEffect(origin, nextTarget->getPosition(), combat->params.chainEffect);
+							Combat::doChainEffect(origin, nextTarget->getPosition(), combat->params.chainEffect, caster);
 						}
 
 						CombatDamage damage = combat->getCombatDamage(caster, nextTarget);
