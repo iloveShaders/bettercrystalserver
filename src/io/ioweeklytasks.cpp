@@ -35,6 +35,8 @@
 
 constexpr uint32_t WEEK_SECONDS = 7 * 24 * 60 * 60;
 constexpr const char* WEEKLY_TASKS_LAST_RESET_CONFIG = "weekly_tasks_last_reset_timestamp";
+// JustRL rate: the Weekly Tasks Hunting Task Points and Soulseals are multiplied by this (official = 1)
+constexpr uint32_t WEEKLY_TASKS_REWARD_RATE = 2;
 
 IOWeeklyTasks &IOWeeklyTasks::getInstance() {
 	return inject<IOWeeklyTasks>();
@@ -524,10 +526,10 @@ void IOWeeklyTasks::distributeWeeklyRewards(const std::shared_ptr<Player> &playe
 	uint32_t htpPerKillTask = getHTPPerKillTask(weeklyData.weeklyDifficulty);
 	uint32_t baseHTP = (weeklyData.completedKillTasks * htpPerKillTask) + (weeklyData.completedDeliveryTasks * 75);
 	uint8_t multiplier = getHTPMultiplier(totalCompleted);
-	uint32_t totalHTP = baseHTP * multiplier;
+	uint32_t totalHTP = baseHTP * multiplier * WEEKLY_TASKS_REWARD_RATE;
 
-	// Soulseals: 1 per completed task (no multiplier applied)
-	uint32_t soulseals = totalCompleted;
+	// Soulseals: 1 per completed task (no milestone multiplier), times the JustRL reward rate
+	uint32_t soulseals = totalCompleted * WEEKLY_TASKS_REWARD_RATE;
 
 	// Grant hunting task points
 	if (totalHTP > 0) {
@@ -1369,10 +1371,10 @@ void IOWeeklyTasks::recalculateWeeklyRewardValues(const std::shared_ptr<Player> 
 	uint32_t htpPerKillTask = getHTPPerKillTask(weeklyData.weeklyDifficulty);
 	uint32_t baseHTP = (weeklyData.completedKillTasks * htpPerKillTask) + (weeklyData.completedDeliveryTasks * 75);
 	uint8_t multiplier = getHTPMultiplier(totalCompleted);
-	weeklyData.rewardHuntingTasksPoints = baseHTP * multiplier;
+	weeklyData.rewardHuntingTasksPoints = baseHTP * multiplier * WEEKLY_TASKS_REWARD_RATE;
 
-	// Soulseals = total completed tasks
-	weeklyData.rewardSoulseals = totalCompleted;
+	// Soulseals = total completed tasks, times the JustRL reward rate (must match distributeWeeklyRewards)
+	weeklyData.rewardSoulseals = totalCompleted * WEEKLY_TASKS_REWARD_RATE;
 }
 
 uint8_t IOWeeklyTasks::getPlayerOfferStatus(const std::shared_ptr<Player> &player, const HuntingTaskShopOffer &offer) const {
