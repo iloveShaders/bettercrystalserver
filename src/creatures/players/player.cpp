@@ -6903,9 +6903,13 @@ bool Player::checkLoginDelay(uint32_t playerId) const {
 void Player::onIdleStatus() {
 	Creature::onIdleStatus();
 
-	if (m_party) {
-		m_party->clearPlayerPoints(static_self_cast<Player>());
-	}
+	// Shared experience activity is deliberately NOT reset here. This runs when the battle sign
+	// ends, i.e. pzLocked after the last combat (10 s on JustRL), so clearing the party ticks here
+	// marked a member inactive after 10 s without combat: red-X shields while walking between
+	// packs, and every kill before that member hit again went unshared with its corpse owned by
+	// the top damage dealer instead of the leader (Creature::onDeath). Retail requires a
+	// contribution within the last 2 minutes, which Party::isPlayerActive already enforces with
+	// experienceShareActivity. Ticks are still cleared when the player leaves the party.
 }
 
 void Player::onPlacedCreature() {
