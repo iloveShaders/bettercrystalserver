@@ -1938,6 +1938,8 @@ private:
 	void death(const std::shared_ptr<Creature> &lastHitCreature) override;
 	bool spawn();
 	void despawn();
+	// Logs out a despawned body that can no longer respawn (see player.cpp)
+	void logoutAfterDeath();
 	bool dropCorpse(const std::shared_ptr<Creature> &lastHitCreature, const std::shared_ptr<Creature> &mostDamageCreature, bool lastHitUnjustified, bool mostDamageUnjustified) override;
 	std::shared_ptr<Item> getCorpse(const std::shared_ptr<Creature> &lastHitCreature, const std::shared_ptr<Creature> &mostDamageCreature) override;
 

@@ -695,18 +695,12 @@ void ProtocolGame::release() {
 	if (player && player->client == shared_from_this()) {
 		player->client.reset();
 
-		// A dead player is despawned, not removed, and with leavePartyOnDeath = false stays in
-		// its party. Once the death-screen connection is gone nothing can reattach to that object:
-		// login() only looks at online players and loads a new Player, so the dead one never
-		// reaches onRemoveCreature(isLogout) and never leaves. Party::memberList holds it by
-		// shared_ptr, so it stayed in the party as a member that can never be active again --
-		// shared experience off for good, and with it the leader's corpse ownership in
-		// Creature::onDeath, so autoloot fell to whoever did most damage. A dead leader was worse:
-		// m_leader is a weak_ptr, so the party was left leaderless and could not be left or passed.
+		// A dead player is despawned, not removed. Once the death-screen connection is gone nothing
+		// can reattach to that object (login() only looks at online players and loads a new Player),
+		// so it is logged out here: party, guild, chat channels, party invitations. See
+		// Player::logoutAfterDeath().
 		if (player->isDead()) {
-			if (const auto &party = player->getParty()) {
-				party->leaveParty(player, true);
-			}
+			player->logoutAfterDeath();
 		}
 
 		player = nullptr;

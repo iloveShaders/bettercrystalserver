@@ -4768,6 +4768,51 @@ void Player::despawn() {
 	}
 
 	setDead(true);
+
+	// Without a client nothing can respawn this body (spawn() is only reached from the death
+	// screen), so it is logged out now. With one, ProtocolGame::release() does it when the
+	// death-screen connection goes away.
+	if (!client) {
+		logoutAfterDeath();
+	}
+}
+
+void Player::logoutAfterDeath() {
+	// The logout half of onRemoveCreature() for a body that will never respawn. despawn() takes a
+	// dead player off the map with onRemoveCreature(isLogout = false), which keeps what a
+	// death-screen respawn (spawn()) needs. Once that cannot happen any more -- the death-screen
+	// connection is gone (ProtocolGame::release()) or the player died without one (despawn()) --
+	// nothing can reattach to this object: login() only looks at online players and loads a new
+	// Player. Until now these all kept holding it by shared_ptr, so it lived on as a ghost until the
+	// process exited, and a relog put a second copy next to it:
+	// - every chat channel it had open (ChatChannel::users) and private channel invites;
+	// - Guild::membersOnline (the guild's online count and member list);
+	// - the party, with leavePartyOnDeath = false: a member that can never be active again switches
+	//   shared experience off for good, and with it the leader's corpse ownership in
+	//   Creature::onDeath, so autoloot fell to whoever did most damage; a dead leader left the party
+	//   leaderless (m_leader is a weak_ptr);
+	// - Party::inviteList of every party that had invited it.
+	// m_deadPlayers kept pointing at it too, so the shutdown dead-player drain ran removeCreature()
+	// on it hours later. loginPosition and lastLogout are left alone: death() already set both and
+	// despawn() saved them.
+	const auto &player = static_self_cast<Player>();
+
+	g_dailyRewards().stopPlayerBonuses(getID());
+
+	if (m_party) {
+		m_party->leaveParty(player, true);
+	}
+	if (guild) {
+		guild->removeMember(player);
+	}
+
+	g_logger().info("{} has logged out", getName());
+	g_chat().removeUserFromAllChannels(player);
+	clearPartyInvitations();
+
+	if (g_game().getDeadPlayer(getName()) == player) {
+		g_game().removeDeadPlayer(getName());
+	}
 }
 
 bool Player::dropCorpse(const std::shared_ptr<Creature> &lastHitCreature, const std::shared_ptr<Creature> &mostDamageCreature, bool lastHitUnjustified, bool mostDamageUnjustified) {

@@ -47,6 +47,9 @@
 #include "server/network/webhook/webhook.hpp"
 #include "creatures/players/vocations/vocation.hpp"
 
+#include <cstdio>
+#include <spdlog/spdlog.h>
+
 CrystalServer::CrystalServer(
 	Logger &logger,
 	RSA &rsa,
@@ -429,10 +432,36 @@ void CrystalServer::shutdown() {
 	// pool.reset(), which waits for every pool task to finish and joins the threads.
 	inject<ThreadPool>().shutdown();
 
-	// If THIS is the last line in the log, the process is stuck after main, in static
-	// destruction: ~LuaEnvironment() -> lua_close() runs a full Lua GC that finalises every
-	// live userdata. It is slow, CPU-bound and completely silent (and is the same teardown
-	// that data/scripts/globalevents/decay_shutdown_fix.lua exists to keep from crashing).
 	g_logger().info("Final shutdown: exiting process.");
-	std::exit(0);
+
+	// std::_Exit, NOT std::exit. Confirmed by the 2027-01-02 03:00 restart: the last line in
+	// the log was "Final shutdown: exiting process." and the process then sat at high CPU,
+	// so the hang was inside std::exit(0) itself - the static destruction of every DI
+	// singleton.
+	//
+	// boost::di keeps each singleton as a function-local static, so they are destroyed in
+	// REVERSE order of first use. Game and the Dispatcher are created in CrystalServer's
+	// constructor and LuaEnvironment in loadModules(), while Decay is first used when items
+	// start decaying during map load - so Decay is destroyed BEFORE all of them. Whatever
+	// those later-destroyed singletons still own then calls back into a dead Decay:
+	// Player::~Player() runs item->stopDecaying() on every inventory item, which reaches
+	// g_decay().stopDecay() -> a scoped_lock on a destroyed std::mutex and find() on a
+	// destroyed std::map. That is undefined behaviour, and walking a freed red-black tree is
+	// as likely to loop forever as to crash: silent, CPU-bound, and dependent on which Player
+	// objects are still alive at exit (pending dispatcher tasks, Lua references, dead-screen
+	// players) - i.e. on what players did during the day.
+	// data/scripts/globalevents/decay_shutdown_fix.lua documents the crashing form of the
+	// same problem and only covers inventories it can reach through onLogout / onSave.
+	//
+	// None of that teardown does anything useful. Everything is persisted before this point
+	// (SaveManager::saveAll: players, guilds, houses, kv_store), KVStore/KVSQL have no
+	// destructor and save nothing on the way out, and the OS reclaims the memory and closes
+	// the sockets and MySQL connections by itself. So flush the logs and leave without
+	// running a single static destructor. _Exit skips atexit handlers and static destructors
+	// and, unlike exit, does not flush stdio buffers - hence the explicit flushes first.
+	spdlog::apply_all([](const std::shared_ptr<spdlog::logger> &spdLogger) {
+		spdLogger->flush();
+	});
+	std::fflush(nullptr);
+	std::_Exit(0);
 }
